@@ -11,7 +11,7 @@ Gra idle-arcade na telefon (pionowo, 390×844): schronisko dla bajkowych stwork�
 
 ## Zakres zmian w kodzie
 - Nie projektuj pod rzadkie ani przyszłe przypadki, o które nikt nie prosił. Kod obsługuje to, co gra robi dziś, bez parametrów i zabezpieczeń na zapas.
-- Prawdziwe błędy poprawiaj. Zgłoszenia reviewera z niskim iloczynem częstości i wagi (poniżej 5) zapisz na liście odłożonych i nie ruszaj kodu.
+- Prawdziwe błędy poprawiaj. Zgłoszenia reviewera, które są mało prawdopodobne i mało szkodliwe, zapisz na liście odłożonych i nie ruszaj kodu. Rzadkie, ale poważne (np. utrata zapisu gry) poprawiaj.
 
 ## Uruchomienie i wdrożenie
 ```
