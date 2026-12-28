@@ -1946,6 +1946,28 @@ export class Game {
     return [...via, to.clone()];
   }
 
+  /** the keeper's way (a tap): route(), and round every station in the way, on its nearer side. Going straight on, the
+   *  keeper slid into the notch between a station and its table and stood there (creatures walk through stations). The notches
+   *  face north and south, so a way going east or west slides past; a tap at the station itself just walks up to it */
+  keeperRoute(from: THREE.Vector3, to: THREE.Vector3): THREE.Vector3[] {
+    const out: THREE.Vector3[] = [];
+    let a = from;
+    for (const b of this.route(from, to)) {
+      const d = new THREE.Vector3().subVectors(b, a), len = d.length();
+      d.normalize();
+      const across = new THREE.Vector3(d.z, 0, -d.x);
+      const round: [number, THREE.Vector3][] = [];
+      for (const s of this.stations) {
+        const mid = s.pos.clone().setX(s.pos.x + 0.3); // the middle of the station with its table
+        const m = mid.clone().sub(a), along = m.dot(d), side = m.dot(across);
+        if (Math.abs(d.z) > 0.55 && b.distanceTo(mid) > 1.3 && along > 0 && along < len && Math.abs(side) < 1.2) round.push([along, mid.addScaledVector(across, side > 0 ? -1.6 : 1.6)]);
+      }
+      out.push(...round.sort((x, y) => x[0] - y[0]).map((r) => r[1]), b);
+      a = b;
+    }
+    return out;
+  }
+
   /** walk along waypoints; true when the last one is reached */
   private follow(c: Creature, path: THREE.Vector3[], speed: number, dt: number) {
     if (!path.length) { c.walk = 0; return true; }

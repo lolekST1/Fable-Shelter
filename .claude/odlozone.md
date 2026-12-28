@@ -12,4 +12,3 @@ Zgłoszenia z iloczynem częstości i wagi poniżej 5 (zasada z CLAUDE.md). Kod 
 | 2026-12-28 | `src/look.ts` (woda) | Próbki tekstury wewnątrz `if` mają nieokreślone pochodne na granicy; możliwe pojedyncze piksele pod pianą | 1 × 1 = 1 | Wyliczyć próbki przed `if` |
 | 2026-12-28 | `tools/models/pack.mjs` | Smok trzyma nieużywaną mapę AO (0,1 MB) | 1 × 1 = 1 | `setOcclusionTexture(null)` i ponowne pakowanie |
 | 2026-12-28 | `src/ambient.ts`, `src/main.ts` | Drobne alokacje w każdej klatce (lista lamp, napis zasłony) | 1 × 1 = 1 | Zmienne robocze poza funkcją |
-| 2026-12-28 | `src/game.ts` (trasa po dotknięciu) | Opiekun wysłany sprzed kociołka (-5.5, 2.3) do (-5.11, 7.33) staje na (-5.11, 2.64), a do (-5.14, 6.37) dochodzi; tak samo w 3bc97f3 | 2 × 1 = 2 | Zobaczyć trasę w `__go` |

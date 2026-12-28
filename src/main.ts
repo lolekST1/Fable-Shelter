@@ -315,7 +315,7 @@ const sendKeeper = (to: THREE.Vector3) => {
   // standing in a pen gate would be sent out and back in by turns
   const last = walkTo[walkTo.length - 1];
   if (last && Math.hypot(last.x - to.x, last.z - to.z) < 0.05) return;
-  walkTo = keeper && game ? game.route(keeper.root.position.clone(), to) : [to];
+  walkTo = keeper && game ? game.keeperRoute(keeper.root.position.clone(), to) : [to];
 };
 const MUSIC_DAY = ['music/oboz1.mp3', 'music/oboz2.mp3'], MUSIC_NIGHT = ['music/noc1.mp3', 'music/noc2.mp3'];
 // Sound may only start on a real user gesture: on touch screens Chrome counts the finger lifting (pointerup, click,
