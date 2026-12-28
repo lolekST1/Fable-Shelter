@@ -33,6 +33,11 @@ for (const [where, v] of [
   if (v !== '0.162.0') errors.push(`${where} = ${v}, a ma być dokładnie 0.162.0 (ostatnia wersja z WebGL 1)`);
 }
 
+// 3. Every model has a light copy: old tablets without WebGL 2 download only that one (loadModel in src/main.ts).
+const packed = (dir) => readdirSync(join(root, 'public', 'models', dir)).filter((f) => f.endsWith('.glb.txt'));
+const light = packed('low');
+for (const f of packed('')) if (!light.includes(f)) errors.push(`public/models/${f}: brak lekkiej wersji dla starych tabletów, zrób ją: cd tools; node models/low.mjs ${f.slice(0, -8)}`);
+
 if (errors.length) {
   console.error('Zasady z CLAUDE.md nie są spełnione:\n- ' + errors.join('\n- '));
   process.exit(1);

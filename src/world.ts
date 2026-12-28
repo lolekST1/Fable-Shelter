@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { bake } from './props';
 import { Tris, groundMesh, isMeadow, leafBall, meadowColor, plantMaterial, type Land } from './look';
 
@@ -128,6 +129,17 @@ export interface Obstacles {
 /** grass in tiles this wide: only the tiles in view are drawn */
 const TILE = 5; // twice that on old tablets
 
+/** many copies of a plant glued into one mesh: on the Adreno 308 (old tablets) instanced drawing is slow out of all
+ *  proportion, 107 thousand triangles without it took 39 ms and 153 thousand with it 62 (28.12.2026) */
+function gluePlants(parts: THREE.BufferGeometry[], at: THREE.Matrix4[], tint: (part: number, copy: number) => THREE.Color, mat: THREE.Material) {
+  const all = parts.flatMap((part, p) => at.map((m, i) => {
+    const g = part.clone().applyMatrix4(m), c = g.attributes.color, t = tint(p, i);
+    for (let k = 0; k < c.count; k++) c.setXYZ(k, c.getX(k) * t.r, c.getY(k) * t.g, c.getZ(k) * t.b);
+    return g;
+  }));
+  return new THREE.Mesh(mergeGeometries(all)!, mat);
+}
+
 export function buildGround(scene: THREE.Scene, shadowTex: THREE.Texture, land: Land, still: THREE.WebGLRenderer | null): Obstacles {
   scene.add(groundMesh(land, still));
   const r = rand(42);
@@ -138,7 +150,7 @@ export function buildGround(scene: THREE.Scene, shadowTex: THREE.Texture, land: 
   // tufts of soft blades, a little darker at the root; each takes the colour of the ground it grows on
   const tuft = new Tris();
   const root = new THREE.Color(0.62, 0.68, 0.6), tip = new THREE.Color(1.32, 1.3, 1.05);
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < (still ? 4 : 7); i++) {
     const a = i * 2.4, lean = i ? 0.45 + (i % 3) * 0.16 : 0.08;
     const dir = new THREE.Vector3(Math.cos(a) * lean, 1, Math.sin(a) * lean).normalize();
     tuft.leaf(new THREE.Vector3(Math.cos(a) * 0.035, -0.01, Math.sin(a) * 0.035), dir, new THREE.Vector3(Math.cos(a * 1.7), 0, Math.sin(a * 1.7)), 0.15 + (i % 3) * 0.035, 0.05, root, tip, UP);
@@ -164,6 +176,16 @@ export function buildGround(scene: THREE.Scene, shadowTex: THREE.Texture, land: 
     }
   }
   for (const list of tiles.values()) {
+    if (still) {
+      scene.add(gluePlants([tuftGeo], list.map((t) => {
+        dummy.position.set(t.x, 0, t.z);
+        dummy.rotation.set(0, r() * 6.28, 0);
+        dummy.scale.setScalar(t.s * 1.15);
+        dummy.updateMatrix();
+        return dummy.matrix.clone();
+      }), (_, i) => list[i].c, plant));
+      continue;
+    }
     const m = new THREE.InstancedMesh(tuftGeo, plant, list.length);
     list.forEach((t, i) => {
       dummy.position.set(t.x, 0, t.z);
@@ -192,7 +214,7 @@ export function buildGround(scene: THREE.Scene, shadowTex: THREE.Texture, land: 
     const dir = new THREE.Vector3(Math.cos(a), 0.3, Math.sin(a)).applyAxisAngle(new THREE.Vector3(1, 0, 0), 0.45).normalize();
     petals.leaf(new THREE.Vector3(0, 0.27, 0), dir, new THREE.Vector3(-Math.sin(a), 0, Math.cos(a)).applyAxisAngle(new THREE.Vector3(1, 0, 0), 0.45), 0.115, 0.105, inner, white, UP, 0.62);
   }
-  heart.add(new THREE.SphereGeometry(0.036, 5, 3).translate(0, 0.285, 0.012), new THREE.Color(0xe89a1c), new THREE.Color(0xffe680));
+  heart.add((still ? new THREE.OctahedronGeometry(0.036) : new THREE.SphereGeometry(0.036, 5, 3)).translate(0, 0.285, 0.012), new THREE.Color(0xe89a1c), new THREE.Color(0xffe680));
   const F = 260;
   const flowers = [stem, petals, heart].map((t) => new THREE.InstancedMesh(t.geometry(), plant, F));
   const fc = new THREE.Color();
@@ -208,33 +230,28 @@ export function buildGround(scene: THREE.Scene, shadowTex: THREE.Texture, land: 
     for (const m of flowers) m.setMatrixAt(nf, dummy.matrix);
     flowers[1].setColorAt(nf++, fc.set(palette[fk]));
   }
-  for (const m of flowers) { m.count = nf; scene.add(m); }
+  if (still) {
+    const at = Array.from({ length: nf }, (_, i) => { const m = new THREE.Matrix4(); flowers[0].getMatrixAt(i, m); return m; });
+    scene.add(gluePlants(flowers.map((m) => m.geometry), at, (p, i) => (p === 1 ? (flowers[1].getColorAt(i, fc), fc) : white), plant));
+  } else for (const m of flowers) { m.count = nf; scene.add(m); }
 
   // leafy bushes
   const bushMat = plantMaterial(false);
   const bushes: [number, number, number][] = [[-4.2, -3.5, 1.1], [4.6, -4.2, 1.3], [-6.5, 1.5, 0.9], [6.8, 0.8, 1], [-3.4, -6.4, 0.8], [3.6, -6.6, 1.1]];
   const bushColor = new THREE.Color(0x7cc858);
+  const t = new Tris(), shade: THREE.BufferGeometry[] = []; // all six drawn as one, and their shadows too
   for (const [x, z, s] of bushes) {
-    const t = new Tris();
     // a big middle ball and smaller ones round it: a low, lumpy cushion
-    leafBall(t, new THREE.Vector3(0, 0.42, 0), 0.52, bushColor);
+    leafBall(t, new THREE.Vector3(x, 0.42 * s, z), 0.52 * s, bushColor);
     for (let k = 0; k < 5; k++) {
       const a = k * 1.257 + r(), d = 0.42 + r() * 0.12;
-      leafBall(t, new THREE.Vector3(Math.cos(a) * d, 0.24 + r() * 0.12, Math.sin(a) * d * 0.8), 0.27 + r() * 0.12, bushColor, 70);
+      leafBall(t, new THREE.Vector3(x + Math.cos(a) * d * s, (0.24 + r() * 0.12) * s, z + Math.sin(a) * d * 0.8 * s), (0.27 + r() * 0.12) * s, bushColor, 70);
     }
-    const m = new THREE.Mesh(t.geometry(), bushMat);
-    m.castShadow = true;
-    m.position.set(x, 0, z);
-    m.scale.setScalar(s);
-    const sh = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.4, 2.4),
-      new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0.5 }),
-    );
-    sh.rotation.x = -Math.PI / 2;
-    sh.position.y = 0.012;
-    m.add(sh);
-    scene.add(m);
+    shade.push(new THREE.PlaneGeometry(2.4 * s, 2.4 * s).rotateX(-Math.PI / 2).translate(x, 0.012, z));
   }
+  const bushMesh = new THREE.Mesh(t.geometry(), bushMat);
+  bushMesh.castShadow = true;
+  scene.add(bushMesh, new THREE.Mesh(mergeGeometries(shade)!, new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0.5 })));
 
   // a wooden fence all round the pen, with a front gate to the camp and a back gate to the north
   const woodMat = new THREE.MeshLambertMaterial({ color: 0xc89a6a });

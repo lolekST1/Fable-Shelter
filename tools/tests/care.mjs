@@ -8,7 +8,7 @@ p.on('pageerror',e=>console.log('ERR '+e.message)); p.on('console',m=>{if(m.type
 await p.goto(BASE+'?dtmax=0.4&reset=1&debug'); await p.waitForTimeout(12000);
 const S = () => p.evaluate(()=>window.__game());
 const G = async (l) => console.log(l, JSON.stringify(await S()));
-const walk = async (x,z,ms) => { await p.evaluate(([x,z])=>window.__walk(x,z),[x,z]); await p.waitForTimeout(ms); };
+const walk = async (x,z,ms) => { await p.evaluate(([x,z])=>window.__go(x,z),[x,z]); await p.waitForTimeout(ms); };
 await G('start'); await p.screenshot({path:'out/c0.png', timeout:150000});
 let shots = 1;
 for (let round = 0; round < 55; round++) {

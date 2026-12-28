@@ -316,6 +316,7 @@ export function groundMesh(l: Land, still: THREE.WebGLRenderer | null): THREE.Me
     return { value: t };
   };
   const uA = map(a), uB = map(b);
+  sparse = !!still;
   const uStill = still && stillGround(still, { uA, uB });
   const mat = paint(new THREE.MeshLambertMaterial(), 'ground', (sh) => {
     if (uStill) {
@@ -390,12 +391,14 @@ ${CLOUD}`)
 
 /** triangles gathered by hand: position, normal and colour for each corner */
 export class Tris {
-  pos: number[] = []; nor: number[] = []; col: number[] = [];
+  pos: number[] = []; nor: number[] = []; col: number[] = []; idx: number[] = [];
   /** a leaf: a kite from `at`, `len` long along `dir`, `w` wide across `side`, darker at the root than at the tip */
   leaf(at: THREE.Vector3, dir: THREE.Vector3, side: THREE.Vector3, len: number, w: number, root: THREE.Color, tip: THREE.Color, n: THREE.Vector3, belly = 0.45) {
     const mid = at.clone().addScaledVector(dir, len * belly), top = at.clone().addScaledVector(dir, len);
     const l = mid.clone().addScaledVector(side, -w / 2), r = mid.clone().addScaledVector(side, w / 2), m = root.clone().lerp(tip, 0.55);
-    for (const [p, c] of [[at, root], [r, m], [top, tip], [at, root], [top, tip], [l, m]] as const) {
+    const i = this.pos.length / 3;
+    this.idx.push(i, i + 1, i + 2, i, i + 2, i + 3);
+    for (const [p, c] of [[at, root], [r, m], [top, tip], [l, m]] as const) {
       this.pos.push(p.x, p.y, p.z); this.nor.push(n.x, n.y, n.z); this.col.push(c.r, c.g, c.b);
     }
   }
@@ -407,6 +410,7 @@ export class Tris {
     const y0 = f.boundingBox!.min.y, h = f.boundingBox!.max.y - y0 || 1;
     for (let i = 0; i < p.count; i++) {
       c.copy(low).lerp(high, (p.getY(i) - y0) / h);
+      this.idx.push(this.pos.length / 3);
       this.pos.push(p.getX(i), p.getY(i), p.getZ(i)); this.nor.push(n.getX(i), n.getY(i), n.getZ(i)); this.col.push(c.r, c.g, c.b);
     }
   }
@@ -415,12 +419,18 @@ export class Tris {
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
+    g.setIndex(this.idx);
     return g;
   }
 }
 
+/** old tablets: plants with fewer, bigger leaves (set by groundMesh, which is made first) */
+let sparse = false;
+
 /** a fluffy ball of leaves of radius 1: bushes, hedges and tree tops are made of these (white: tinted per use) */
 export function leafBall(t: Tris, at: THREE.Vector3, r: number, color: THREE.Color, leaves = 130) {
+  const big = sparse ? 1.5 : 1;
+  leaves = Math.round(leaves / (big * big));
   const dark = color.clone().multiplyScalar(0.62), mid = color.clone().multiplyScalar(0.92), light = color.clone().lerp(new THREE.Color(0xf4ff9a), 0.4);
   t.add(new THREE.IcosahedronGeometry(r * 0.86, 1).translate(at.x, at.y, at.z), dark, mid);
   const n = new THREE.Vector3(), side = new THREE.Vector3(), dir = new THREE.Vector3(), root = new THREE.Color(), tip = new THREE.Color();
@@ -432,6 +442,6 @@ export function leafBall(t: Tris, at: THREE.Vector3, r: number, color: THREE.Col
     dir.copy(n).multiplyScalar(0.75).add(side.clone().multiplyScalar(((i * 7) % 5 - 2) * 0.16)).setY(n.y * 0.6 - 0.35).normalize();
     const k = 0.5 + y * 0.5;
     root.copy(dark).lerp(mid, k); tip.copy(mid).lerp(light, k * (0.45 + ((i * 13) % 7) * 0.09));
-    t.leaf(at.clone().addScaledVector(n, r * 0.84), dir, side, r * (0.24 + 0.08 * Math.sin(i * 3.3)), r * 0.25, root, tip, n, 0.55);
+    t.leaf(at.clone().addScaledVector(n, r * 0.84), dir, side, r * (0.24 + 0.08 * Math.sin(i * 3.3)) * big, r * 0.25 * big, root, tip, n, 0.55);
   }
 }

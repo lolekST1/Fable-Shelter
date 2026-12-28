@@ -61,13 +61,23 @@ if (ENV) scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).textur
 // three.js r162 (the last one that runs on WebGL 1, e.g. Adreno 308 tablets) has no scene.environmentIntensity:
 // the same dimming goes on each lit material's envMapIntensity, refreshed when it changes or new things appear
 let envLevel = -1, envT = 0;
+/** old tablets: plain props get the cheap Lambert material too, like the models. Glowing and see-through ones stay: the game changes them */
+const cheap = new Map<THREE.Material, THREE.MeshLambertMaterial>();
+function cheaper(m: THREE.MeshStandardMaterial) {
+  if (!cheap.has(m)) cheap.set(m, new THREE.MeshLambertMaterial({ color: m.color, map: m.map, side: m.side, vertexColors: m.vertexColors }));
+  return cheap.get(m)!;
+}
 function setEnvironment(level: number, dt: number) {
   envT -= dt;
   if (Math.abs(level - envLevel) < 0.01 && envT > 0) return;
   envLevel = level;
   envT = 1; // things loaded since (creatures, props) pick it up within a second
   scene.traverse((o) => {
-    const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | THREE.MeshStandardMaterial[] | undefined;
+    let m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | THREE.MeshStandardMaterial[] | undefined;
+    if (WEBGL1 && m && !Array.isArray(m) && m.type === 'MeshStandardMaterial' && !m.transparent && !m.emissive.getHex()) {
+      (o as THREE.Mesh).material = cheaper(m);
+      m = undefined;
+    }
     for (const x of Array.isArray(m) ? m : m ? [m] : []) {
       if ('envMapIntensity' in x) x.envMapIntensity = level;
       // the plush sheen is the costliest part of the creatures' shading; old GPUs go without it
@@ -159,26 +169,15 @@ function loadDone() {
   loadBar.classList.add('done');
   window.setTimeout(() => loadBar.remove(), 600);
 }
-/** old tablets: down to 3000 triangles a model where its texture allows, instead of 10-33 thousand (Adreno 308: triangles are the slow part,
- *  the number of pixels hardly matters, measured 28.12.2026). The simplifier is downloaded only there. */
-async function fewerTriangles(geo: THREE.BufferGeometry) {
-  const { MeshoptSimplifier: S } = await import('meshoptimizer/simplifier');
-  await S.ready;
-  const { position, normal, uv } = geo.attributes, n = position.count;
-  const extra = new Float32Array(n * 5); // the shift of light and texture counts as an error too; the texture's seams stay whole (with 'Permissive' the fur tore)
-  for (let i = 0; i < n; i++) extra.set([normal.getX(i), normal.getY(i), normal.getZ(i), uv.getX(i), uv.getY(i)], i * 5);
-  const index = new Uint32Array(geo.index!.array), aim = Math.floor(Math.min(3000, index.length / 3 * 0.4)) * 3;
-  const [out] = S.simplifyWithAttributes(index, position.array as Float32Array, 3, extra, 5, [0.05, 0.05, 0.05, 2, 2], null, aim, 0.012);
-  geo.setIndex(new THREE.BufferAttribute(out, 1));
-}
 async function loadModel(name: string) {
   // models ship as base64 text so the page can be served from any static host; decoded once (creatures are then parsed once per species, see spawnCreature).
   // Binary .glb would not be smaller on the way: hosts brotli the text (keeper and camp props: 3.0 MB as text with
   // brotli, 3.4 MB as plain binary, 2.4 MB only if the host compresses binary too, measured 28.10.2026)
+  // old tablets without WebGL 2 get light copies (tools/models/low.mjs): 2500 triangles, all colours in one small texture
   if (!binCache.has(name)) {
     modelsAsked++;
     showLoad();
-    binCache.set(name, fetch(`models/${name}.glb.txt`).then(async (r) => Uint8Array.from(atob((await r.text()).trim()), (c) => c.charCodeAt(0)))
+    binCache.set(name, fetch(`models/${WEBGL1 ? 'low/' : ''}${name}.glb.txt`).then(async (r) => Uint8Array.from(atob((await r.text()).trim()), (c) => c.charCodeAt(0)))
       .catch((e) => { binCache.delete(name); throw e; }) // a failed download is not remembered: the next ask fetches again
       .finally(() => { modelsIn++; showLoad(); }));
   }
@@ -200,11 +199,6 @@ async function loadModel(name: string) {
       geo.setAttribute(name, out);
     }
   });
-  if (WEBGL1) {
-    const geos: THREE.BufferGeometry[] = [];
-    g.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) geos.push((o as THREE.Mesh).geometry); });
-    for (const geo of geos) await fewerTriangles(geo);
-  }
   return g;
 }
 type Parsed = Awaited<ReturnType<typeof loadModel>>;

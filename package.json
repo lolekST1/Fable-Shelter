@@ -11,7 +11,6 @@
     "zasady": "node tools/zasady.mjs && tsc --noEmit"
   },
   "dependencies": {
-    "meshoptimizer": "1.2.0",
     "three": "0.162.0"
   },
   "devDependencies": {

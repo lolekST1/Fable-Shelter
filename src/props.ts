@@ -28,7 +28,8 @@ function glue(meshes: THREE.Mesh[]) {
   const col = new THREE.Color();
   const geos = meshes.map((m) => {
     m.updateMatrix();
-    const g = (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()).applyMatrix4(m.matrix);
+    const g = m.geometry.clone().applyMatrix4(m.matrix);
+    if (!g.index) g.setIndex([...Array(g.attributes.position.count).keys()]); // glued parts must all have one
     for (const name of Object.keys(g.attributes)) if (name !== 'position' && name !== 'normal') g.deleteAttribute(name);
     if (!one) {
       col.copy((m.material as THREE.MeshStandardMaterial).color ?? col.set(0xffffff));
