@@ -159,6 +159,18 @@ function loadDone() {
   loadBar.classList.add('done');
   window.setTimeout(() => loadBar.remove(), 600);
 }
+/** old tablets: down to 3000 triangles a model where its texture allows, instead of 10-33 thousand (Adreno 308: triangles are the slow part,
+ *  the number of pixels hardly matters, measured 28.12.2026). The simplifier is downloaded only there. */
+async function fewerTriangles(geo: THREE.BufferGeometry) {
+  const { MeshoptSimplifier: S } = await import('meshoptimizer/simplifier');
+  await S.ready;
+  const { position, normal, uv } = geo.attributes, n = position.count;
+  const extra = new Float32Array(n * 5); // the shift of light and texture counts as an error too; the texture's seams stay whole (with 'Permissive' the fur tore)
+  for (let i = 0; i < n; i++) extra.set([normal.getX(i), normal.getY(i), normal.getZ(i), uv.getX(i), uv.getY(i)], i * 5);
+  const index = new Uint32Array(geo.index!.array), aim = Math.floor(Math.min(3000, index.length / 3 * 0.4)) * 3;
+  const [out] = S.simplifyWithAttributes(index, position.array as Float32Array, 3, extra, 5, [0.05, 0.05, 0.05, 2, 2], null, aim, 0.012);
+  geo.setIndex(new THREE.BufferAttribute(out, 1));
+}
 async function loadModel(name: string) {
   // models ship as base64 text so the page can be served from any static host; decoded once (creatures are then parsed once per species, see spawnCreature).
   // Binary .glb would not be smaller on the way: hosts brotli the text (keeper and camp props: 3.0 MB as text with
@@ -188,6 +200,11 @@ async function loadModel(name: string) {
       geo.setAttribute(name, out);
     }
   });
+  if (WEBGL1) {
+    const geos: THREE.BufferGeometry[] = [];
+    g.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) geos.push((o as THREE.Mesh).geometry); });
+    for (const geo of geos) await fewerTriangles(geo);
+  }
   return g;
 }
 type Parsed = Awaited<ReturnType<typeof loadModel>>;
@@ -453,8 +470,9 @@ resize();
 // but never to one that was too slow in this visit, so it can't flicker. Phones with few cores start a step lower.
 // ?fps shows a counter, ?quality=N forces a level.
 const QUALITY_KEY = 'fable-shelter-quality';
-/** pixel ratio at each level; the last two are for old tablets, still slow without shadows (Adreno 308: 16-60 fps at 0.5) */
-const LEVELS = [2, 2, 1.5, 1.25, 1, 1, 0.6, 0.5];
+/** pixel ratio at each level; the last two are for old tablets, still slow without shadows. Not lower: on the Adreno 308
+ *  0.5 was as slow as 1, only blurry (62 and 57 ms a frame) */
+const LEVELS = [2, 2, 1.5, 1.25, 1, 1, 0.85, 0.7];
 const LITE_Q = 1; // from here the lighter look: no wind, glints, cloud shadows, motes or lamp light (look.ts, ambient.ts)
 const PLAIN_Q = 4; // simpler shadow edges from here
 const MAX_Q = 5; // shadows off from here
@@ -464,8 +482,7 @@ const QUALITY_LOCKED = params.has('quality');
 let quality = 0;
 function setQuality(q: number) {
   quality = Math.min(TOP_Q, Math.max(0, q));
-  // devices without WebGL 2 (old tablets) draw at 0.7 of the screen's pixels: the Adreno 308 stuttered badly at 1
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, LEVELS[quality], NO_WEBGL2 ? +(params.get('ratio') ?? 0.7) : 9));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, +(params.get('ratio') ?? LEVELS[quality])));
   const type = quality >= PLAIN_Q ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
   if (renderer.shadowMap.type !== type) {
     renderer.shadowMap.type = type;

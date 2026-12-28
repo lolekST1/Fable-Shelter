@@ -126,7 +126,7 @@ export interface Obstacles {
 }
 
 /** grass in tiles this wide: only the tiles in view are drawn */
-const TILE = 5;
+const TILE = 5; // twice that on old tablets
 
 export function buildGround(scene: THREE.Scene, shadowTex: THREE.Texture, land: Land, still: THREE.WebGLRenderer | null): Obstacles {
   scene.add(groundMesh(land, still));
@@ -145,15 +145,17 @@ export function buildGround(scene: THREE.Scene, shadowTex: THREE.Texture, land: 
   }
   const tuftGeo = tuft.geometry();
   const plant = plantMaterial();
+  // old tablets (Adreno 308) spent half of each frame on the plants: a third of the tufts there, in fewer draw calls
+  const tile = still ? TILE * 2 : TILE, patches = still ? 350 : 1050;
   const tiles = new Map<string, { x: number; z: number; s: number; c: THREE.Color }[]>();
   const grow = (x: number, z: number, s: number) => {
     if (Math.hypot(x, z) > 21 || !isMeadow(x, z)) return;
-    const key = Math.floor(x / TILE) + ',' + Math.floor(z / TILE);
+    const key = Math.floor(x / tile) + ',' + Math.floor(z / tile);
     if (!tiles.has(key)) tiles.set(key, []);
     tiles.get(key)!.push({ x, z, s, c: meadowColor(new THREE.Color(), x, z).multiplyScalar(0.94 + r() * 0.16) });
   };
   // patches: thick in the middle, loose at the edge, open meadow in between
-  for (let i = 0; i < 1050; i++) {
+  for (let i = 0; i < patches; i++) {
     const a = r() * Math.PI * 2, d = Math.sqrt(r()) * 20, cx = Math.cos(a) * d, cz = Math.sin(a) * d;
     const n = 3 + Math.floor(r() * 9), wide = 0.25 + r() * 0.5;
     for (let k = 0; k < n; k++) {
@@ -190,7 +192,7 @@ export function buildGround(scene: THREE.Scene, shadowTex: THREE.Texture, land: 
     const dir = new THREE.Vector3(Math.cos(a), 0.3, Math.sin(a)).applyAxisAngle(new THREE.Vector3(1, 0, 0), 0.45).normalize();
     petals.leaf(new THREE.Vector3(0, 0.27, 0), dir, new THREE.Vector3(-Math.sin(a), 0, Math.cos(a)).applyAxisAngle(new THREE.Vector3(1, 0, 0), 0.45), 0.115, 0.105, inner, white, UP, 0.62);
   }
-  heart.add(new THREE.SphereGeometry(0.036, 7, 5).translate(0, 0.285, 0.012), new THREE.Color(0xe89a1c), new THREE.Color(0xffe680));
+  heart.add(new THREE.SphereGeometry(0.036, 5, 3).translate(0, 0.285, 0.012), new THREE.Color(0xe89a1c), new THREE.Color(0xffe680));
   const F = 260;
   const flowers = [stem, petals, heart].map((t) => new THREE.InstancedMesh(t.geometry(), plant, F));
   const fc = new THREE.Color();
