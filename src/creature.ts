@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { rimLight } from './look';
 
 /** a painted eye on a textured model, with the face surface sampled around it (see lids.json) */
 export interface LidData {
@@ -124,12 +125,12 @@ export class Creature {
     }
     // the model comes with its own painted texture: keep it, add a soft fabric sheen
     const m = src.material as THREE.MeshStandardMaterial;
-    this.skin = new THREE.MeshPhysicalMaterial({
+    this.skin = rimLight(new THREE.MeshPhysicalMaterial({
       map: m.map, normalMap: m.normalMap, roughnessMap: m.roughnessMap,
       roughness: 0.85, metalness: 0, sheen: 0.6, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xffffff),
       // Pixal3D meshes can have thin open spots (tentacle tips); keep the file's double-sided flag so they don't show holes
       side: m.side,
-    });
+    }));
     const mesh = new THREE.Mesh(src.geometry, this.skin);
     mesh.castShadow = true;
     this.mesh = mesh;

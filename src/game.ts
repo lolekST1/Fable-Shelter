@@ -10,6 +10,7 @@ import { Daily, type DailyState, today } from './daily';
 import { halloweenStory, heartsStory, introStory, meetStory, nextCard, stationStory } from './story';
 import { HALLOWEEN_CHANCE, HALLOWEEN_SPECIES, bats, halloween, pumpkins } from './halloween';
 import { Wardrobe, type WardrobeState, drawHanger, itemMesh } from './wardrobe';
+import type { Lamp } from './ambient';
 import { Fx, Station, backpackMesh, basketMesh, bedMesh, bonfireMesh, bridgeMesh, carouselMesh, coinGeo, coinMat, dressUp, fountainMesh, gold, glowSprite, pedestalMesh, swingMesh, chestMesh, driftMounds, gateArchMesh, shelterHouseMesh, gladeScenery, hedgeBushes, lanternMesh, lilyBedMesh, mossBedMesh, mushroomLampMesh, pondScenery, signpostMesh, snowBedMesh, snowGateMesh, snowScenery, shellBedMesh, lighthouseMesh, tentMesh, boardwalkGateMesh, duneMounds, seaScenery, stoneBedMesh, crystalLampMesh, caveGateMesh, rockMounds, caveScenery } from './props';
 
 /**
@@ -114,7 +115,7 @@ const GIVE_R = 1.45;
 const MAX_HEARTS = 4;
 const ADOPT_COINS = 15; // coins dropped on adoption (each worth 2)
 const SAVE_KEY = 'fable-shelter-save-v3';
-const POND_C = new THREE.Vector3(0.6, 0, -14.6);
+export const POND_C = new THREE.Vector3(0.6, 0, -14.6);
 /** the pond water is 2.6 across from its middle; creatures keep to the shore just outside it */
 const POND_SHORE = 2.9;
 
@@ -125,11 +126,11 @@ const POND_BEDS: [number, number][] = [[3.9, -12.4], [4.3, -15.8], [-2.7, -16.8]
 const BEDS: [number, number][] = [[-1.1, -2.1], [1.1, -2.1], [-2.4, -0.9], [2.4, -0.9], [-1.15, -0.35], [1.15, -0.35]];
 
 /** the heather glade east of the camp: a circle that overlaps the meadow edge (r 11) in a ~6 m wide gap */
-const GLADE_C = new THREE.Vector3(15, 0, 1.5);
-const GLADE_R = 5;
+export const GLADE_C = new THREE.Vector3(15, 0, 1.5);
+export const GLADE_R = 5;
 const GLADE_A = Math.atan2(GLADE_C.z, GLADE_C.x);
 /** middle of the gap between meadow and glade, where paths go through */
-const GAP = new THREE.Vector3(Math.cos(GLADE_A) * 10.45, 0, Math.sin(GLADE_A) * 10.45);
+export const GAP = new THREE.Vector3(Math.cos(GLADE_A) * 10.45, 0, Math.sin(GLADE_A) * 10.45);
 /** moss beds in the glade */
 const GLADE_BEDS: [number, number][] = [[16.6, -0.6], [17.4, 3.2], [14.4, 4.9]];
 /** hedge across the gap until the gate is built; the middle bushes are cleared for it */
@@ -142,7 +143,7 @@ const HEDGE_GAP = (i: number) => Math.abs(i - 4) <= 2;
 const SNOW_A = 2.7;
 export const SNOW_C = new THREE.Vector3(Math.cos(SNOW_A) * 15, 0, Math.sin(SNOW_A) * 15);
 export const SNOW_R = 5;
-const SNOW_GAP = new THREE.Vector3(Math.cos(SNOW_A) * 10.45, 0, Math.sin(SNOW_A) * 10.45);
+export const SNOW_GAP = new THREE.Vector3(Math.cos(SNOW_A) * 10.45, 0, Math.sin(SNOW_A) * 10.45);
 /** on the hill, relative to its middle (x away from the camp, z sideways), turned to face the camp */
 const onSnow = (out: number, side: number): [number, number] => [
   SNOW_C.x + Math.cos(SNOW_A) * out - Math.sin(SNOW_A) * side, SNOW_C.z + Math.sin(SNOW_A) * out + Math.cos(SNOW_A) * side,
@@ -156,10 +157,10 @@ const DRIFT: [number, number][] = Array.from({ length: 9 }, (_, i) => {
 });
 /** the bay west-north-west of the camp, behind the shelter house and a sand dune: a beach circle, the sea beyond it.
  *  The brook (z -9) runs into the sea across its far part, which nobody crosses, so everything stands south of it. */
-const SEA_A = -2.6;
+export const SEA_A = -2.6;
 export const SEA_C = new THREE.Vector3(Math.cos(SEA_A) * 15, 0, Math.sin(SEA_A) * 15);
 export const SEA_R = 5;
-const SEA_GAP = new THREE.Vector3(Math.cos(SEA_A) * 10.45, 0, Math.sin(SEA_A) * 10.45);
+export const SEA_GAP = new THREE.Vector3(Math.cos(SEA_A) * 10.45, 0, Math.sin(SEA_A) * 10.45);
 /** on the beach, relative to its middle (x away from the camp, z sideways), like onSnow */
 const onSea = (out: number, side: number): [number, number] => [
   SEA_C.x + Math.cos(SEA_A) * out - Math.sin(SEA_A) * side, SEA_C.z + Math.sin(SEA_A) * out + Math.cos(SEA_A) * side,
@@ -177,7 +178,7 @@ const DUNE: [number, number][] = Array.from({ length: 9 }, (_, i) => {
 const CAVE_A = 1.385;
 export const CAVE_C = new THREE.Vector3(Math.cos(CAVE_A) * 15, 0, Math.sin(CAVE_A) * 15);
 export const CAVE_R = 5;
-const CAVE_GAP = new THREE.Vector3(Math.cos(CAVE_A) * 10.45, 0, Math.sin(CAVE_A) * 10.45);
+export const CAVE_GAP = new THREE.Vector3(Math.cos(CAVE_A) * 10.45, 0, Math.sin(CAVE_A) * 10.45);
 /** the cave mouth (where its patients come out) is on the east side: the camera looks north and would never show the far side */
 const CAVE_MOUTH = CAVE_A - 1.3;
 /** in the cave, relative to its middle (x away from the camp, z sideways), like onSnow */
@@ -223,7 +224,7 @@ const HOUSE =new THREE.Vector3(-9.2, 0, -1.4);
 const HOUSE_FACING = Math.PI / 4;
 /** the way round the house on the camp side, south of the door (route() goes through it) */
 const HOUSE_FRONT = new THREE.Vector3(HOUSE.x + 1.9, 0, HOUSE.z - 1.45);
-const HOUSE_DOOR = HOUSE.clone().add(new THREE.Vector3(Math.sin(HOUSE_FACING) * 1.9, 0, Math.cos(HOUSE_FACING) * 1.9));
+export const HOUSE_DOOR = HOUSE.clone().add(new THREE.Vector3(Math.sin(HOUSE_FACING) * 1.9, 0, Math.cos(HOUSE_FACING) * 1.9));
 /** who comes to adopt: model name and height; a recoloured keeper stands in until a model exists */
 const ADOPTERS: [string, number][] = [['dziewczynka', 1.2], ['chlopiec', 1.2], ['babcia', 1.4], ['dziadek', 1.45]];
 /** extra coins (each worth 2) when the keeper is there to say goodbye */
@@ -562,9 +563,7 @@ export class Game {
     d.scene.add(...this.hedge);
     d.scene.add(snowScenery(SNOW_C.x, SNOW_C.z, SNOW_R, SNOW_A));
     this.drift = driftMounds(DRIFT);
-    const sea = seaScenery(SEA_C.x, SEA_C.z, SEA_R, SEA_A);
-    d.scene.add(sea);
-    this.scenery.push(sea); // for its foam animation (userData.tick)
+    d.scene.add(seaScenery(SEA_C.x, SEA_C.z, SEA_R, SEA_A));
     this.dune = duneMounds(DUNE);
     d.scene.add(...this.dune);
     d.scene.add(...this.drift);
@@ -589,6 +588,7 @@ export class Game {
     house.rotation.y = HOUSE_FACING;
     d.scene.add(house);
     this.dress(house, 'house');
+    this.lamps.push({ at: HOUSE_DOOR, color: new THREE.Color(0xffc060), power: 7, fire: false }); // light from its door
     // the wardrobe: a coat hanger sign over the house door; standing at the door opens it
     this.wardrobe = this.wireMenu(new Wardrobe(
       (price) => { if (this.coins < price) return false; this.setCoins(this.coins - price); this.d.sfx.pay(); this.save(); return true; },
@@ -899,6 +899,8 @@ export class Game {
     this.d.scene.add(s.group);
     this.stations.push(s);
     this.dress(s.body, kind);
+    const shine = ({ pink: 0xff7ac0, purple: 0xb07cff, cocoa: 0xffa040, crystal: 0x7fe8f0 } as Partial<Record<Medicine, number>>)[kind];
+    if (shine) this.lamps.push({ at: s.pos, color: new THREE.Color(shine), power: 5, fire: kind === 'cocoa' });
     if (!instant) this.popIn(s.group);
     // a new medicine: players did not know to look for it, so the camera goes there and a card says whom it cures
     if (!instant && kind !== 'berry' && !this.noStory) {
@@ -1025,6 +1027,7 @@ export class Game {
   addLighthouse(x: number, z: number, instant: boolean) {
     const g = lighthouseMesh();
     this.dress(g, 'lighthouse');
+    this.lamps.push({ at: g.position, color: new THREE.Color(0xffe0a0), power: 9, fire: false });
     g.position.set(x, 0, z);
     this.d.scene.add(g);
     this.props.push(g);
@@ -1177,7 +1180,11 @@ export class Game {
     this.spooky?.bats.userData.tick(this.t, glow);
   }
 
+  /** what lights up its surroundings at night (LampLight in ambient.ts) */
+  lamps: Lamp[] = [];
+
   private addGlow(g: THREE.Object3D, y: number, color: number, size: number) {
+    this.lamps.push({ at: g.position, color: new THREE.Color(color), power: size * 2.4, fire: color === 0xffa040 });
     const s = glowSprite(color, size);
     s.position.y = y;
     g.add(s);

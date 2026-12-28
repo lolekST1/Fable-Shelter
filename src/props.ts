@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Tris, leafBall, plantMaterial } from './look';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Medicine } from './icons';
 
@@ -833,23 +834,10 @@ export function driftMounds(points: [number, number][]): THREE.Group[] {
   });
 }
 
-/** the snowy hill south-west of the camp: a snow cover, snowy pines round the back of its rim, a few snowmen-mounds */
+/** the snowy hill south-west of the camp: snowy pines round the back of its rim (the snow is painted by the ground, look.ts) */
 export function snowScenery(cx: number, cz: number, r: number, away: number): THREE.Group {
   const g = new THREE.Group();
-  const cover = new THREE.Mesh(new THREE.CircleGeometry(r + 0.6, 40), new THREE.MeshLambertMaterial({ color: 0xf4f8ff }));
-  cover.rotation.x = -Math.PI / 2;
-  cover.position.set(cx, 0.005, cz);
-  g.add(cover);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), scl = new THREE.Vector3(), col = new THREE.Color();
-  // little lumps of snow scattered over the cover
-  const N = 40;
-  const lumps = new THREE.InstancedMesh(new THREE.SphereGeometry(0.2, 12, 8), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0xdde8f4, emissiveIntensity: 0.5 }), N);
-  for (let i = 0; i < N; i++) {
-    const a = i * 2.399, rr = Math.sqrt((i + 0.5) / N) * r;
-    lumps.setMatrixAt(i, m4.compose(pos.set(cx + Math.cos(a) * rr, 0.02, cz + Math.sin(a) * rr), q.identity(), scl.set(1 + (i % 3) * 0.5, 0.6, 1 + (i % 2) * 0.5)));
-    lumps.setColorAt(i, col.set(i % 4 ? 0xffffff : 0xe2eefc));
-  }
-  g.add(lumps);
   // snowy pines on the far half of the rim, away from the way in
   const T = 11;
   const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.1, 0.14, 0.6, 8), new THREE.MeshStandardMaterial({ color: 0x8a5a32, roughness: 0.9 }), T);
@@ -918,27 +906,31 @@ export function mushroomLampMesh(): THREE.Group {
 /** the heather glade east of the camp: heather patches and round trees around its rim */
 export function gladeScenery(cx: number, cz: number, r: number): THREE.Group {
   const g = new THREE.Group();
-  const heath = new THREE.Mesh(new THREE.CircleGeometry(r + 0.6, 40), new THREE.MeshLambertMaterial({ color: 0xa9cf7a }));
-  heath.rotation.x = -Math.PI / 2;
-  heath.position.set(cx, 0.004, cz);
-  g.add(heath);
   // instanced, so the whole glade costs a few draw calls on a phone
   const bloom = [0xc084e8, 0xd9a6f2, 0xa66bd6, 0xf0c6ff];
-  const N = 160;
-  const heather = new THREE.InstancedMesh(new THREE.SphereGeometry(0.09, 8, 6), new THREE.MeshLambertMaterial({ color: 0xffffff }), N);
+  const N = 210;
+  // a sprig: green at the root, seven blooming spikes (their colour comes from the instance)
+  const sprig = new Tris(), up = new THREE.Vector3(0, 1, 0);
+  for (let i = 0; i < 7; i++) {
+    const a = i * 2.4, lean = i ? 0.35 + (i % 3) * 0.14 : 0;
+    sprig.leaf(new THREE.Vector3(Math.cos(a) * 0.04, 0, Math.sin(a) * 0.04), new THREE.Vector3(Math.cos(a) * lean, 1, Math.sin(a) * lean).normalize(), new THREE.Vector3(Math.cos(a * 1.7), 0, Math.sin(a * 1.7)), 0.24 + (i % 3) * 0.05, 0.075, new THREE.Color(0.3, 0.62, 0.22), new THREE.Color(1.15, 1.1, 1.15), up, 0.62);
+  }
+  const heather = new THREE.InstancedMesh(sprig.geometry(), plantMaterial(), N);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), scl = new THREE.Vector3(), col = new THREE.Color();
   for (let i = 0; i < N; i++) {
     const a = i * 2.399, rr = Math.sqrt((i + 0.5) / N) * r * 1.05;
-    m4.compose(pos.set(cx + Math.cos(a) * rr, 0.06, cz + Math.sin(a) * rr), q.identity(), scl.set(1 + (i % 3) * 0.3, 0.7, 1 + (i % 2) * 0.3));
+    m4.compose(pos.set(cx + Math.cos(a) * rr + Math.sin(i * 5.1) * 0.25, 0, cz + Math.sin(a) * rr + Math.sin(i * 3.7) * 0.25), q.setFromAxisAngle(up, i), scl.setScalar(0.9 + (i % 4) * 0.16));
     heather.setMatrixAt(i, m4);
     heather.setColorAt(i, col.set(bloom[i % bloom.length]));
   }
   g.add(heather);
   const T = 11;
   const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.14, 0.2, 1.2, 8), new THREE.MeshStandardMaterial({ color: 0x8a5a32, roughness: 0.9 }), T);
-  const crowns = new THREE.InstancedMesh(new THREE.SphereGeometry(0.7, 14, 10), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }), T * 3);
+  const crown = new Tris();
+  leafBall(crown, new THREE.Vector3(), 0.72, new THREE.Color(0xffffff), 130);
+  const crowns = new THREE.InstancedMesh(crown.geometry(), plantMaterial(false), T * 3);
   crowns.castShadow = true;
-  const green = [0x4f9e45, 0x5fae4f, 0x6aaf4f];
+  const green = [0x64b854, 0x78c85c, 0x8ad066];
   for (let i = 0; i < T; i++) {
     const a = -1.9 + i * 0.38; // the back half of the rim, away from the gate
     const tx = cx + Math.cos(a) * (r + 1.4), tz = cz + Math.sin(a) * (r + 1.4);
@@ -956,31 +948,21 @@ export function gladeScenery(cx: number, cz: number, r: number): THREE.Group {
 
 /** a hedge of round bushes; returns each bush so the middle ones can be cleared for the gate */
 export function hedgeBushes(points: [number, number][]): THREE.Group[] {
-  const mat = new THREE.MeshLambertMaterial({ color: 0x4f9e45 });
+  const mat = plantMaterial(false), green = new THREE.Color(0x6cc05a);
   return points.map(([x, z], i) => {
-    const b = new THREE.Group();
-    for (let k = 0; k < 3; k++) {
-      const m = new THREE.Mesh(new THREE.SphereGeometry(0.5, 14, 10), mat);
-      m.position.set(((k * 7 + i) % 3 - 1) * 0.25, 0.45 + k * 0.15, ((k + i) % 2 - 0.5) * 0.3);
-      m.castShadow = true;
-      b.add(m);
-    }
+    const b = new THREE.Group(), t = new Tris();
+    for (let k = 0; k < 3; k++) leafBall(t, new THREE.Vector3(((k * 7 + i) % 3 - 1) * 0.25, 0.42 + k * 0.15, ((k + i) % 2 - 0.5) * 0.3), 0.5, green, 90);
+    const m = new THREE.Mesh(t.geometry(), mat);
+    m.castShadow = true;
+    b.add(m);
     b.position.set(x, 0, z);
-    return bake(b);
+    return b;
   });
 }
 
-/** the brook along the north of the camp and the pond beyond it, with reeds and lily pads */
+/** stones along the brook, reeds and lily pads on the pond (the water itself is painted by the ground, look.ts) */
 export function pondScenery(): THREE.Group {
   const g = new THREE.Group();
-  const water = new THREE.MeshStandardMaterial({ color: 0x7cc8f0, emissive: 0x2a7fb8, emissiveIntensity: 0.25, roughness: 0.1, transparent: true, opacity: 0.92 });
-  const brook = new THREE.Mesh(new THREE.PlaneGeometry(60, 1.4, 1, 1), water);
-  brook.rotation.x = -Math.PI / 2;
-  brook.position.set(0, 0.015, -9);
-  const pond = new THREE.Mesh(new THREE.CircleGeometry(2.6, 40), water);
-  pond.rotation.x = -Math.PI / 2;
-  pond.position.set(0.6, 0.016, -14.6);
-  g.add(brook, pond);
   // stones, pads and reeds are instanced: a handful of draw calls instead of ~200
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), s = new THREE.Vector3();
   const stones: THREE.Matrix4[] = [];
@@ -1442,24 +1424,9 @@ export function duneMounds(points: [number, number][]): THREE.Group[] {
   });
 }
 
-/** the bay: a sandy beach (circle of radius r), the sea beyond it on the far side, rocks and starfish */
+/** the bay: rocks and starfish on the beach (the sand and the sea are painted by the ground, look.ts) */
 export function seaScenery(cx: number, cz: number, r: number, away: number): THREE.Group {
   const g = new THREE.Group();
-  const ox = Math.cos(away), oz = Math.sin(away);
-  const sand = new THREE.Mesh(new THREE.CircleGeometry(r + 0.6, 48), mats.sand);
-  sand.rotation.x = -Math.PI / 2;
-  sand.position.set(cx, 0.006, cz);
-  // the sea: a big disc further out; the beach covers its near edge, so it reads as a shore
-  const sea = new THREE.Mesh(new THREE.CircleGeometry(r + 6, 48), new THREE.MeshStandardMaterial({ color: 0x5cc0e8, emissive: 0x1f7fb8, emissiveIntensity: 0.25, roughness: 0.15, transparent: true, opacity: 0.95 }));
-  sea.rotation.x = -Math.PI / 2;
-  sea.position.set(cx + ox * (r + 5.5), 0.004, cz + oz * (r + 5.5));
-  // a line of foam where the sea meets the sand
-  const foam = new THREE.Mesh(new THREE.RingGeometry(r + 0.45, r + 0.75, 48, 1, away - 1.2, 2.4), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7 }));
-  foam.rotation.x = -Math.PI / 2;
-  foam.position.set(cx, 0.008, cz);
-  foam.scale.set(1, 1, 1);
-  g.add(sea, sand, foam);
-  g.userData.tick = (t: number) => { (foam.material as THREE.MeshBasicMaterial).opacity = 0.45 + Math.sin(t * 1.3) * 0.25; };
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), scl = new THREE.Vector3(), col = new THREE.Color();
   // round rocks along the far half of the rim
   const R = 9;
@@ -1605,10 +1572,6 @@ export function rockMounds(points: [number, number][]): THREE.Group[] {
 export function caveScenery(cx: number, cz: number, r: number, away: number, mouthA: number): THREE.Group {
   const g = new THREE.Group();
   const ox = Math.cos(mouthA), oz = Math.sin(mouthA);
-  const floor = new THREE.Mesh(new THREE.CircleGeometry(r + 0.6, 40), new THREE.MeshLambertMaterial({ color: 0xb8b4c4 }));
-  floor.rotation.x = -Math.PI / 2;
-  floor.position.set(cx, 0.006, cz);
-  g.add(floor);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), scl = new THREE.Vector3();
   // big rocks heaped round the rim, apart from the way in from the camp and the cave mouth
   const R = 22;
@@ -1648,11 +1611,9 @@ export function caveScenery(cx: number, cz: number, r: number, away: number, mou
   }
   crystals.forEach((c, k) => { c.count = count[k]; c.castShadow = true; });
   g.add(rocks, hill, mouth, ...crystals);
-  // at night (glow 1) the crystals shine brighter and the floor keeps a faint lilac light, so the cave is not a dark hole
+  // at night (glow 1) the crystals shine brighter (the floor keeps a faint lilac light too, see look.ts)
   let night = 0;
-  const floorMat = floor.material as THREE.MeshLambertMaterial;
-  floorMat.emissive.set(0x6a5a9a);
-  g.userData.glow = (n: number) => { night = n; floorMat.emissiveIntensity = n * 0.45; };
+  g.userData.glow = (n: number) => { night = n; };
   g.userData.glow(0);
   g.userData.tick = (t: number) => { glow.emissiveIntensity = 0.55 + night * 0.8 + Math.sin(t * 1.2) * 0.2; lil.emissiveIntensity = 0.45 + night * 0.7 + Math.sin(t * 1.2 + 1.5) * 0.2; };
   return g;

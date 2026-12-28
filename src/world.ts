@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { bake } from './props';
+import { Tris, groundMesh, isMeadow, leafBall, meadowColor, plantMaterial, type Land } from './look';
 
 export function blobShadowTexture(): THREE.Texture {
   const c = document.createElement('canvas');
@@ -124,122 +125,113 @@ export interface Obstacles {
   fence: { radius: number; halfAngle: number; inner: number };
 }
 
-/** `bare`: circles [x, z, r] kept free of grass and flowers (the snowy hill has its own cover) */
-export function buildGround(scene: THREE.Scene, shadowTex: THREE.Texture, bare: [number, number, number][] = []): Obstacles {
-  const isBare = (x: number, z: number) => bare.some(([bx, bz, br]) => Math.hypot(x - bx, z - bz) < br);
-  // meadow disc with vertex-coloured patches
-  const geo = new THREE.CircleGeometry(30, 96, 0, Math.PI * 2);
-  geo.rotateX(-Math.PI / 2);
-  const pos = geo.attributes.position;
-  const colors: number[] = [];
-  const a = new THREE.Color(0x9ccf6e);
-  const b = new THREE.Color(0x6aaf4f);
-  const edge = new THREE.Color(0xc9e2a0);
-  const tmp = new THREE.Color();
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const z = pos.getZ(i);
-    const n = (Math.sin(x * 0.7) * Math.cos(z * 0.6) + Math.sin(x * 0.23 + z * 0.31)) * 0.5 + 0.5;
-    tmp.copy(a).lerp(b, n * 0.6);
-    const d = Math.sqrt(x * x + z * z) / 30;
-    tmp.lerp(edge, THREE.MathUtils.smoothstep(d, 0.55, 1));
-    colors.push(tmp.r, tmp.g, tmp.b);
-  }
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  const ground = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }));
-  ground.receiveShadow = true;
-  scene.add(ground);
+/** grass in tiles this wide: only the tiles in view are drawn */
+const TILE = 5;
 
-  // a softly worn path toward the camera
-  const path = new THREE.Mesh(
-    new THREE.CircleGeometry(1, 48),
-    new THREE.MeshLambertMaterial({ color: 0xe8cf98, transparent: true, opacity: 0.9 }),
-  );
-  path.rotation.x = -Math.PI / 2;
-  path.scale.set(1.5, 1.2, 1);
-  path.position.set(0, 0.005, 0.2);
-  scene.add(path);
-
+export function buildGround(scene: THREE.Scene, shadowTex: THREE.Texture, land: Land): Obstacles {
+  scene.add(groundMesh(land));
   const r = rand(42);
   const dummy = new THREE.Object3D();
+  const UP = new THREE.Vector3(0, 1, 0);
+  const white = new THREE.Color(0xffffff);
 
-  // plush grass pompoms: small squashed spheres in three greens
-  // only the top half ever shows above the ground, and it is small on screen: 40 triangles instead of 140
-  // (1500 of them were over half of all the triangles drawn each frame, which made older phones stutter)
-  const pomGeo = new THREE.SphereGeometry(0.12, 8, 3, 0, Math.PI * 2, 0, Math.PI / 2);
-  pomGeo.scale(1, 0.55, 1);
-  pomGeo.translate(0, -0.012, 0);
-  const N = 1500;
-  const tufts = new THREE.InstancedMesh(pomGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), N);
-  const tuftColor = new THREE.Color();
-  let px = 0, pz = 0, n = 0;
-  for (let i = 0; i < N; i++) {
-    let x = 0, z = 0;
-    if (i % 3 === 0) {
-      do { x = (r() - 0.5) * 30; z = (r() - 0.5) * 30; } while (x * x + z * z < 5 || x * x + z * z > 230);
-    } else {
-      // cluster next to the previous pompom
-      x = px + (r() - 0.5) * 0.3; z = pz + (r() - 0.5) * 0.3;
-    }
-    px = x; pz = z;
-    dummy.position.set(x, 0.02, z);
-    dummy.rotation.set(0, r() * 6.28, 0);
-    dummy.scale.setScalar(0.6 + r() * 0.9);
-    dummy.updateMatrix();
-    tuftColor.setHSL(0.25 + r() * 0.07, 0.6, 0.3 + r() * 0.12);
-    if (isBare(x, z)) continue;
-    tufts.setMatrixAt(n, dummy.matrix);
-    tufts.setColorAt(n++, tuftColor);
+  // tufts of soft blades, a little darker at the root; each takes the colour of the ground it grows on
+  const tuft = new Tris();
+  const root = new THREE.Color(0.62, 0.68, 0.6), tip = new THREE.Color(1.32, 1.3, 1.05);
+  for (let i = 0; i < 7; i++) {
+    const a = i * 2.4, lean = i ? 0.45 + (i % 3) * 0.16 : 0.08;
+    const dir = new THREE.Vector3(Math.cos(a) * lean, 1, Math.sin(a) * lean).normalize();
+    tuft.leaf(new THREE.Vector3(Math.cos(a) * 0.035, -0.01, Math.sin(a) * 0.035), dir, new THREE.Vector3(Math.cos(a * 1.7), 0, Math.sin(a * 1.7)), 0.15 + (i % 3) * 0.035, 0.05, root, tip, UP);
   }
-  tufts.count = n;
-  scene.add(tufts);
+  const tuftGeo = tuft.geometry();
+  const plant = plantMaterial();
+  const tiles = new Map<string, { x: number; z: number; s: number; c: THREE.Color }[]>();
+  const grow = (x: number, z: number, s: number) => {
+    if (Math.hypot(x, z) > 21 || !isMeadow(x, z)) return;
+    const key = Math.floor(x / TILE) + ',' + Math.floor(z / TILE);
+    if (!tiles.has(key)) tiles.set(key, []);
+    tiles.get(key)!.push({ x, z, s, c: meadowColor(new THREE.Color(), x, z).multiplyScalar(0.94 + r() * 0.16) });
+  };
+  // patches: thick in the middle, loose at the edge, open meadow in between
+  for (let i = 0; i < 1050; i++) {
+    const a = r() * Math.PI * 2, d = Math.sqrt(r()) * 20, cx = Math.cos(a) * d, cz = Math.sin(a) * d;
+    const n = 3 + Math.floor(r() * 9), wide = 0.25 + r() * 0.5;
+    for (let k = 0; k < n; k++) {
+      const q = r() * Math.PI * 2, e = r() * wide;
+      grow(cx + Math.cos(q) * e, cz + Math.sin(q) * e, (0.75 + r() * 0.65) * (1.1 - (e / wide) * 0.35));
+    }
+  }
+  for (const list of tiles.values()) {
+    const m = new THREE.InstancedMesh(tuftGeo, plant, list.length);
+    list.forEach((t, i) => {
+      dummy.position.set(t.x, 0, t.z);
+      dummy.rotation.set(0, r() * 6.28, 0);
+      dummy.scale.setScalar(t.s);
+      dummy.updateMatrix();
+      m.setMatrixAt(i, dummy.matrix);
+      m.setColorAt(i, t.c);
+    });
+    m.receiveShadow = true;
+    m.computeBoundingSphere();
+    scene.add(m);
+  }
 
-  // flowers: stem + round head
-  const palette = [0xff8fb0, 0xffe066, 0xffffff, 0xb9a3ff, 0xffa66b, 0x8fd3ff];
-  const headGeo = new THREE.SphereGeometry(0.09, 8, 5);
-  const stemGeo = new THREE.CylinderGeometry(0.012, 0.012, 0.28, 5);
-  stemGeo.translate(0, 0.14, 0);
-  const heads = new THREE.InstancedMesh(headGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), 260);
-  const stems = new THREE.InstancedMesh(stemGeo, new THREE.MeshLambertMaterial({ color: 0x5d9c48 }), 260);
+  // flowers in little groups of one colour: a stem with two leaves, five petals round a yellow heart
+  const palette = [0xff8fb8, 0xffd84f, 0xffffff, 0xb79bff, 0xff9d5c, 0x86cdff];
+  const stem = new Tris(), petals = new Tris(), heart = new Tris();
+  const g0 = new THREE.Color(0x3f8a3a), g1 = new THREE.Color(0x7cc653);
+  stem.leaf(new THREE.Vector3(), UP, new THREE.Vector3(1, 0, 0), 0.27, 0.03, g0, g1, UP);
+  stem.leaf(new THREE.Vector3(), new THREE.Vector3(0.75, 0.65, 0).normalize(), new THREE.Vector3(0, 0, 1), 0.15, 0.05, g0, g1, UP);
+  stem.leaf(new THREE.Vector3(), new THREE.Vector3(-0.7, 0.7, 0.2).normalize(), new THREE.Vector3(0, 0, 1), 0.13, 0.05, g0, g1, UP);
+  const inner = new THREE.Color(0.72, 0.62, 0.72);
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    // the flower looks a little toward the camera (south)
+    const dir = new THREE.Vector3(Math.cos(a), 0.3, Math.sin(a)).applyAxisAngle(new THREE.Vector3(1, 0, 0), 0.45).normalize();
+    petals.leaf(new THREE.Vector3(0, 0.27, 0), dir, new THREE.Vector3(-Math.sin(a), 0, Math.cos(a)).applyAxisAngle(new THREE.Vector3(1, 0, 0), 0.45), 0.115, 0.105, inner, white, UP, 0.62);
+  }
+  heart.add(new THREE.SphereGeometry(0.036, 7, 5).translate(0, 0.285, 0.012), new THREE.Color(0xe89a1c), new THREE.Color(0xffe680));
+  const F = 260;
+  const flowers = [stem, petals, heart].map((t) => new THREE.InstancedMesh(t.geometry(), plant, F));
   const fc = new THREE.Color();
-  for (let i = 0; i < 260; i++) {
-    let x = 0, z = 0;
-    do { x = (r() - 0.5) * 22; z = (r() - 0.5) * 22; } while (x * x + z * z < 6);
-    const h = 0.8 + r() * 0.6;
-    dummy.position.set(x, isBare(x, z) ? -1 : 0, z);
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(1, h, 1);
+  let fx = 0, fz = 0, fk = 0, nf = 0;
+  for (let i = 0; i < 1200 && nf < F; i++) {
+    if (i % 5 === 0) { fx = (r() - 0.5) * 27; fz = (r() - 0.5) * 27; fk = Math.floor(r() * palette.length); }
+    const x = fx + (r() - 0.5) * 1.1, z = fz + (r() - 0.5) * 1.1;
+    if (!isMeadow(x, z, 0.25) || Math.hypot(x, z) < 1.6) continue;
+    dummy.position.set(x, 0, z);
+    dummy.rotation.set(0, (r() - 0.5) * 1.2, 0);
+    dummy.scale.setScalar(0.85 + r() * 0.55);
     dummy.updateMatrix();
-    stems.setMatrixAt(i, dummy.matrix);
-    dummy.position.set(x, isBare(x, z) ? -1 : 0.28 * h, z);
-    dummy.scale.setScalar(0.8 + r() * 0.6);
-    dummy.updateMatrix();
-    heads.setMatrixAt(i, dummy.matrix);
-    heads.setColorAt(i, fc.set(palette[Math.floor(r() * palette.length)]));
+    for (const m of flowers) m.setMatrixAt(nf, dummy.matrix);
+    flowers[1].setColorAt(nf++, fc.set(palette[fk]));
   }
-  scene.add(stems, heads);
+  for (const m of flowers) { m.count = nf; scene.add(m); }
 
-  // round bushes
-  const bushMat = new THREE.MeshLambertMaterial({ color: 0x5fa64f });
+  // leafy bushes
+  const bushMat = plantMaterial(false);
   const bushes: [number, number, number][] = [[-4.2, -3.5, 1.1], [4.6, -4.2, 1.3], [-6.5, 1.5, 0.9], [6.8, 0.8, 1], [-3.4, -6.4, 0.8], [3.6, -6.6, 1.1]];
+  const bushColor = new THREE.Color(0x7cc858);
   for (const [x, z, s] of bushes) {
-    const g = new THREE.Group();
-    for (let k = 0; k < 4; k++) {
-      const m = new THREE.Mesh(new THREE.SphereGeometry(0.55, 12, 8), bushMat);
-      m.position.set((r() - 0.5) * 0.8, 0.4 + r() * 0.3, (r() - 0.5) * 0.6);
-      m.scale.setScalar(0.8 + r() * 0.5);
-      g.add(m);
+    const t = new Tris();
+    // a big middle ball and smaller ones round it: a low, lumpy cushion
+    leafBall(t, new THREE.Vector3(0, 0.42, 0), 0.52, bushColor);
+    for (let k = 0; k < 5; k++) {
+      const a = k * 1.257 + r(), d = 0.42 + r() * 0.12;
+      leafBall(t, new THREE.Vector3(Math.cos(a) * d, 0.24 + r() * 0.12, Math.sin(a) * d * 0.8), 0.27 + r() * 0.12, bushColor, 70);
     }
-    g.position.set(x, 0, z);
-    g.scale.setScalar(s);
+    const m = new THREE.Mesh(t.geometry(), bushMat);
+    m.castShadow = true;
+    m.position.set(x, 0, z);
+    m.scale.setScalar(s);
     const sh = new THREE.Mesh(
       new THREE.PlaneGeometry(2.4, 2.4),
       new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0.5 }),
     );
     sh.rotation.x = -Math.PI / 2;
     sh.position.y = 0.012;
-    g.add(sh);
-    scene.add(bake(g));
+    m.add(sh);
+    scene.add(m);
   }
 
   // a wooden fence all round the pen, with a front gate to the camp and a back gate to the north

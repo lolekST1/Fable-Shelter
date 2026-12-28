@@ -11,7 +11,9 @@ if (eyesParam) Creature.forceShut = eyesParam === 'half' ? 0.5 : 1;
 import { blobShadowTexture, buildGround, buildSky, Rain, RainPuff, tintSky } from './world';
 import { Sfx } from './sfx';
 import { Joystick } from './joystick';
-import { CAVE_C, CAVE_R, Game, SEA_C, SEA_R, SNOW_C, SNOW_R } from './game';
+import { CAVE_C, CAVE_GAP, CAVE_R, GAP, GLADE_C, GLADE_R, Game, HOUSE_DOOR, POND_C, SEA_A, SEA_C, SEA_GAP, SEA_R, SNOW_C, SNOW_GAP, SNOW_R } from './game';
+import { look, setLite, updateLook, type Circle } from './look';
+import { Ambient, LampLight } from './ambient';
 import { firstInput, initPlatform, loadingFinished, platformReady, sessionStart } from './platform';
 
 initPlatform();
@@ -114,10 +116,28 @@ scene.add(rim);
 
 const shadowTex = blobShadowTexture();
 const clouds = buildSky(scene);
-const obstacles = buildGround(scene, shadowTex, [[SNOW_C.x, SNOW_C.z, SNOW_R + 0.7], [SEA_C.x, SEA_C.z, SEA_R + 0.7], [CAVE_C.x, CAVE_C.z, CAVE_R + 0.7]]);
+const round = (c: THREE.Vector3, r: number): Circle => ({ x: c.x, z: c.z, r });
+const to = (x: number, z: number, v: THREE.Vector3, w = 0.42): [number, number, number, number, number] => [x, z, v.x, v.z, w];
+const obstacles = buildGround(scene, shadowTex, {
+  pond: round(POND_C, 2.6), glade: round(GLADE_C, GLADE_R + 0.6), snow: round(SNOW_C, SNOW_R + 0.6), sea: round(SEA_C, SEA_R + 0.6), cave: round(CAVE_C, CAVE_R + 0.6),
+  open: { x: SEA_C.x + Math.cos(SEA_A) * (SEA_R + 5.5), z: SEA_C.z + Math.sin(SEA_A) * (SEA_R + 5.5), r: SEA_R + 6 },
+  // the middle of the pen, out through both gates, round the camp and out to every area
+  paths: [[-0.5, 0.2, 0.5, 0.2, 0.95], [0, 0.2, 0, 4.9, 0.4], [0, 0.2, 0, -8.1, 0.36], [0, -9.9, 0.2, -11.8, 0.36], [0, 4.9, -5.6, 4.3, 0.4], [0, 4.9, 2.2, 5.5, 0.36],
+    to(-5.6, 4.3, HOUSE_DOOR, 0.34), to(-5.6, 4.3, SNOW_GAP), to(HOUSE_DOOR.x, HOUSE_DOOR.z, SEA_GAP, 0.32), to(2.2, 5.5, CAVE_GAP), to(2.2, 5.5, new THREE.Vector3(6.2, 0, 3.6)), to(6.2, 3.6, GAP)],
+});
+const ambient = new Ambient(scene);
+const lamps = new LampLight(scene);
 const rain = new RainPuff(scene);
 const weather = new Rain(scene);
-const DAY_HEMI = new THREE.Color(0xdff3ff), NIGHT_HEMI = new THREE.Color(0x8ea4e0), DAY_SUN = new THREE.Color(0xfff1dc), NIGHT_SUN = new THREE.Color(0xa8bcff);
+const DAY_HEMI = new THREE.Color(0xcfe8ff), DUSK_HEMI = new THREE.Color(0xffb8dc), NIGHT_HEMI = new THREE.Color(0x7f9cf0);
+const DAY_SUN = new THREE.Color(0xfff0d0), DUSK_SUN = new THREE.Color(0xffb070), NIGHT_SUN = new THREE.Color(0x9fc0ff);
+const DAY_RIM = new THREE.Color(0xfff2cc).multiplyScalar(0.3), DUSK_RIM = new THREE.Color(0xff9a5c).multiplyScalar(0.75), NIGHT_RIM = new THREE.Color(0x8fb4ff).multiplyScalar(0.7);
+const DAY_AT = new THREE.Vector3(3.8, 7, 4), MOON_AT = new THREE.Vector3(-4, 7, 3);
+/** soft light over the whole picture, under the counters: darker corners, a warm glow at dusk */
+const veil = document.createElement('div');
+veil.style.cssText = 'position:fixed;inset:0;pointer-events:none';
+renderer.domElement.after(veil);
+let veilNow = '';
 const sfx = new Sfx();
 
 const hint = document.getElementById('hint')!;
@@ -407,23 +427,35 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 
-// Saving mode for slow phones: every 2 s under 40 fps drops one quality level (sharpness first, then simpler shadows,
-// then none) and remembers it for the next visit. Phones with few cores start a step lower. Never goes back up, so it can't flicker. ?fps shows a counter, ?quality=N forces a level.
+// Saving mode for slow phones: 4 s in a row under 40 fps drops one quality level (the extras first, then sharpness, then
+// simpler shadows, then none) and remembers it for the next visit. After 30 s at a full 55 fps it goes back up a level,
+// but never to one that was too slow in this visit, so it can't flicker. Phones with few cores start a step lower.
+// ?fps shows a counter, ?quality=N forces a level.
 const QUALITY_KEY = 'fable-shelter-quality';
-const LEVELS = [Math.min(window.devicePixelRatio, 2), 1.5, 1.25, 1];
-const MAX_Q = LEVELS.length + 1; // shadows off from here
-// still slow without shadows (the Adreno 308 tablet: 16-60 fps at 0.5): two more steps of fewer pixels
-const LOW = [0.6, 0.5];
-const TOP_Q = MAX_Q + LOW.length;
+/** pixel ratio at each level; the last two are for old tablets, still slow without shadows (Adreno 308: 16-60 fps at 0.5) */
+const LEVELS = [2, 2, 1.5, 1.25, 1, 1, 0.6, 0.5];
+const LITE_Q = 1; // from here the lighter look: no wind, glints, cloud shadows, motes or lamp light (look.ts, ambient.ts)
+const PLAIN_Q = 4; // simpler shadow edges from here
+const MAX_Q = 5; // shadows off from here
+const TOP_Q = LEVELS.length - 1;
 // ?quality=N fixes the level for this visit (measurements, screenshots): no automatic drops
 const QUALITY_LOCKED = params.has('quality');
 let quality = 0;
 function setQuality(q: number) {
   quality = Math.min(TOP_Q, Math.max(0, q));
   // devices without WebGL 2 (old tablets) draw at 0.7 of the screen's pixels: the Adreno 308 stuttered badly at 1
-  renderer.setPixelRatio(Math.min(LEVELS[0], LEVELS[Math.min(quality, LEVELS.length - 1)], NO_WEBGL2 ? +(params.get('ratio') ?? 0.7) : 9, quality > MAX_Q ? LOW[quality - MAX_Q - 1] : 9));
-  renderer.shadowMap.type = quality >= LEVELS.length ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
-  renderer.shadowMap.enabled = quality < MAX_Q;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, LEVELS[quality], NO_WEBGL2 ? +(params.get('ratio') ?? 0.7) : 9));
+  const type = quality >= PLAIN_Q ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+  if (renderer.shadowMap.type !== type) {
+    renderer.shadowMap.type = type;
+    // shaders already compiled keep the old kind of shadow until asked
+    scene.traverse((o) => { for (const m of [(o as THREE.Mesh).material ?? []].flat()) m.needsUpdate = true; });
+  }
+  // the light too, not only the renderer: otherwise the last shadows drawn stay on the ground
+  renderer.shadowMap.enabled = sun.castShadow = quality < MAX_Q;
+  const lite = quality >= LITE_Q || WEBGL1;
+  setLite(lite);
+  ambient.visible = lamps.visible = !lite;
   resize();
   try { localStorage.setItem(QUALITY_KEY, String(quality)); } catch { /* ignore */ }
 }
@@ -438,6 +470,7 @@ function setQuality(q: number) {
 }
 const fpsBox = params.has('fps') ? document.body.appendChild(document.createElement('div')) : null;
 if (fpsBox) fpsBox.style.cssText = 'position:fixed;left:8px;bottom:calc(8px + env(safe-area-inset-bottom));font:12px system-ui;color:#234;background:rgba(255,255,255,.7);padding:2px 6px;border-radius:6px;pointer-events:none';
+let slowSpans = 0, fastSpans = 0, tooSlow = -1; // tooSlow: the best level that failed in this visit
 let fpsFrames = 0, fpsFrom = performance.now(), fpsWarm = performance.now() + 4000; // models are still loading at first
 function watchFps() {
   fpsFrames++;
@@ -448,7 +481,11 @@ function watchFps() {
   fpsFrom = now;
   if (fpsBox) fpsBox.textContent = `${fps.toFixed(0)} fps · jakość ${quality}`;
   // a longer window means the tab was hidden or the phone paused: not a real measurement
-  if (!QUALITY_LOCKED && now > fpsWarm && span < 3000 && fps < 40 && quality < TOP_Q) setQuality(quality + 1);
+  if (QUALITY_LOCKED || now < fpsWarm || span > 3000) return;
+  slowSpans = fps < 40 ? slowSpans + 1 : 0;
+  fastSpans = fps >= 55 ? fastSpans + 1 : 0;
+  if (slowSpans >= 2 && quality < TOP_Q) { tooSlow = quality; slowSpans = 0; setQuality(quality + 1); }
+  else if (fastSpans >= 15 && quality - 1 > tooSlow && quality > (WEBGL1 ? MAX_Q : 0)) { fastSpans = 0; setQuality(quality - 1); }
 }
 (window as unknown as { __quality: () => number }).__quality = () => quality;
 (window as unknown as { __audio: () => string }).__audio = () => (sfx as unknown as { ctx: AudioContext | null }).ctx?.state ?? 'none'; // tests: is the sound running
@@ -505,6 +542,23 @@ const STEPS = Math.max(1, Math.floor(+(params.get('speed') ?? 1)));
 const NORENDER = params.has('norender');
 (window as unknown as { __G: () => Game | null }).__G = () => game;
 (window as unknown as { __renderer: THREE.WebGLRenderer }).__renderer = renderer; // for profiling (tools/tests/perf.mjs)
+const lx = new THREE.Vector3(), ly = new THREE.Vector3(), lz = new THREE.Vector3();
+/** The sun crosses the sky and hangs low at dusk. It follows the camera in whole steps of the shadow map's pixels,
+ *  or the edges of the shadows would crawl whenever the keeper walks. */
+function placeSun(L: number, D: number) {
+  lz.copy(MOON_AT).lerp(DAY_AT, L);
+  lz.y -= 2.6 * D;
+  sun.target.position.set(camTarget.x, 0, camTarget.z);
+  const step = (sun.shadow.camera.right * 2) / sun.shadow.mapSize.x, off = lz.clone();
+  lz.normalize();
+  lx.set(0, 1, 0).cross(lz).normalize();
+  ly.copy(lz).cross(lx);
+  for (const axis of [lx, ly]) {
+    const at = sun.target.position.dot(axis);
+    sun.target.position.addScaledVector(axis, Math.round(at / step) * step - at);
+  }
+  sun.position.copy(sun.target.position).add(off);
+}
 let frame = 0;
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
@@ -524,16 +578,24 @@ renderer.setAnimationLoop(() => {
     camTarget.x += (k.x - camTarget.x) * f;
     camTarget.z += (k.z - 1.2 - camTarget.z) * f;
     placeCamera();
-    sun.position.set(camTarget.x + 3.5, 7, camTarget.z + 4);
-    sun.target.position.set(camTarget.x, 0, camTarget.z);
   }
   // time of day and weather (see Game.daylight / Game.rain): dimmer, bluer light at night, greyer in the rain
   const L = game?.daylight ?? 1, W = game?.rain ?? 0;
-  hemi.intensity = (0.55 + 0.55 * L) * (1 - 0.2 * W);
-  hemi.color.copy(NIGHT_HEMI).lerp(DAY_HEMI, L);
-  sun.intensity = (0.45 + 1.75 * L) * (1 - 0.5 * W);
-  sun.color.copy(NIGHT_SUN).lerp(DAY_SUN, L);
+  const D = 4 * L * (1 - L) * (1 - W); // dusk and dawn: 1 halfway between day and night
+  hemi.intensity = (0.85 + 0.15 * L + 0.2 * D) * (1 - 0.2 * W);
+  hemi.color.copy(NIGHT_HEMI).lerp(DAY_HEMI, L).lerp(DUSK_HEMI, D * 0.6);
+  sun.intensity = (0.9 + 1.8 * L + 1.3 * D) * (1 - 0.5 * W);
+  sun.color.copy(NIGHT_SUN).lerp(DAY_SUN, L).lerp(DUSK_SUN, D * 0.85);
   rim.intensity = 0.5 + 0.4 * L;
+  placeSun(L, D);
+  look.uRim.value.copy(NIGHT_RIM).lerp(DAY_RIM, L).lerp(DUSK_RIM, D);
+  look.uGlint.value.copy(sun.color).multiplyScalar((0.55 + 0.45 * L) * (1 - 0.8 * W));
+  updateLook(dt, 1 - L, W, keeper?.root.position ?? null);
+  const snowy = 1 - THREE.MathUtils.smoothstep(Math.hypot(camTarget.x - SNOW_C.x, camTarget.z - SNOW_C.z), SNOW_R, SNOW_R + 3);
+  ambient.update(dt, camTarget, keeper?.root.position ?? null, 1 - L, W, snowy, renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))));
+  if (game) lamps.update(dt, look.uTime.value, camTarget, 1 - L, game.lamps);
+  const v = `radial-gradient(ellipse at 50% 45%, transparent 52%, rgba(${L > 0.5 ? '30,60,50' : '8,12,48'},${(0.16 + 0.24 * (1 - L)).toFixed(2)}) 115%), linear-gradient(200deg, rgba(255,150,90,${(0.24 * D).toFixed(2)}), transparent 65%)`;
+  if (v !== veilNow) veil.style.background = veilNow = v;
   setEnvironment(0.45 * (0.3 + 0.7 * L) * (1 - 0.3 * W), dt); // shiny things (the pond) reflect a darker sky too
   tintSky(clouds, scene.fog as THREE.Fog, L, W);
   weather.update(dt, W, camTarget.x, camTarget.z);
