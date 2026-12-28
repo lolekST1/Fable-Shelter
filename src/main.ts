@@ -125,7 +125,7 @@ const obstacles = buildGround(scene, shadowTex, {
   // the middle of the pen, out through both gates, round the camp and out to every area
   paths: [[-0.5, 0.2, 0.5, 0.2, 0.95], [0, 0.2, 0, 4.9, 0.4], [0, 0.2, 0, -8.1, 0.36], [0, -9.9, 0.2, -11.8, 0.36], [0, 4.9, -5.6, 4.3, 0.4], [0, 4.9, 2.2, 5.5, 0.36],
     to(-5.6, 4.3, HOUSE_DOOR, 0.34), to(-5.6, 4.3, SNOW_GAP), to(HOUSE_DOOR.x, HOUSE_DOOR.z, SEA_GAP, 0.32), to(2.2, 5.5, CAVE_GAP), to(2.2, 5.5, new THREE.Vector3(6.2, 0, 3.6)), to(6.2, 3.6, GAP)],
-}, WEBGL1 ? renderer : null);
+}, WEBGL1 ? makeRenderer({ antialias: false, alpha: false }) : null);
 const ambient = new Ambient(scene);
 const lamps = new LampLight(scene);
 const rain = new RainPuff(scene);

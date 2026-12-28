@@ -266,29 +266,32 @@ const GROUND = `
 
 /**
  * Old tablets (no WebGL 2): the ground stands still in the saving mode, so it is painted once into a picture and then
- * costs one texture read a pixel instead of eight. That leaves the slow GPU enough for a sharper screen.
- * Colours are kept as square roots (8 bits are too few for dark linear ones); alpha says snow (above a half) or cave (below).
+ * costs two texture reads a pixel instead of eight. That leaves the slow GPU enough for a sharper screen.
+ * A renderer of its own paints it, like the album pictures: on the Adreno 308 every lit material turned black when the
+ * game's renderer did it (into a render target, in highp). Colours are kept as square roots, 8 bits are too few for dark linear ones.
  */
 function stillGround(renderer: THREE.WebGLRenderer, uniforms: Record<string, THREE.IUniform>) {
-  const target = new THREE.WebGLRenderTarget(2048, 2048, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+  const N = 2048;
   const mat = new THREE.ShaderMaterial({
-    precision: 'highp', // only lit materials come out black with it on the Adreno 308
-    depthTest: false, blending: THREE.NoBlending,
     uniforms: { ...look, ...uniforms, uNight: { value: 0 } },
     vertexShader: `varying vec2 vW;\nvoid main() { vW = position.xy * ${HALF.toFixed(1)}; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
-    fragmentShader: `#define LITE\n${GROUND_HEAD}\nvoid main() {${GROUND}\n  gl_FragColor = vec4(sqrt(ground), 0.5 + 0.5 * snowy * (1.0 - wet) - 0.5 * caveK);\n}`,
+    fragmentShader: `#define LITE\n${GROUND_HEAD}\nvoid main() {${GROUND}\n  gl_FragColor = vec4(sqrt(ground), 1.0);\n}`,
   });
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
   quad.frustumCulled = false;
-  const scene = new THREE.Scene().add(quad), cam = new THREE.Camera();
-  const draw = () => { renderer.setRenderTarget(target); renderer.render(scene, cam); renderer.setRenderTarget(null); };
-  draw();
-  // a tablet that was busy elsewhere may have thrown the picture away
-  renderer.domElement.addEventListener('webglcontextrestored', draw);
-  return { value: target.texture };
+  renderer.setPixelRatio(1);
+  renderer.setSize(N, N, false);
+  renderer.render(new THREE.Scene().add(quad), new THREE.Camera());
+  const c = document.createElement('canvas');
+  c.width = c.height = N;
+  c.getContext('2d')!.drawImage(renderer.domElement, 0, 0);
+  mat.dispose();
+  renderer.dispose();
+  renderer.forceContextLoss();
+  return { value: new THREE.CanvasTexture(c) };
 }
 
-/** `still`: the renderer, when the ground should be painted once into a picture (old tablets) */
+/** `still`: a spare renderer, when the ground should be painted once into a picture (old tablets) */
 export function groundMesh(l: Land, still: THREE.WebGLRenderer | null): THREE.Mesh {
   land = l;
   makeNoise();
@@ -303,6 +306,7 @@ export function groundMesh(l: Land, still: THREE.WebGLRenderer | null): THREE.Me
     a[k + 3] = 255 * Math.min(1, Math.max(0, 0.5 + waterAt(x, z) / 4)); // -2..2 m
     b[k] = ramp(inCircle(land.glade, x, z));
     b[k + 1] = ramp(inCircle(land.cave, x, z));
+    b[k + 2] = a[k + 2]; // snow again, for the glow of the still ground
     b[k + 3] = 255;
   }
   const map = (px: Uint8Array) => {
@@ -315,17 +319,18 @@ export function groundMesh(l: Land, still: THREE.WebGLRenderer | null): THREE.Me
   const uStill = still && stillGround(still, { uA, uB });
   const mat = paint(new THREE.MeshLambertMaterial(), 'ground', (sh) => {
     if (uStill) {
-      sh.uniforms.uStill = uStill;
+      Object.assign(sh.uniforms, { uStill, uB });
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec2 vStill;')
         .replace('#include <begin_vertex>', `#include <begin_vertex>\nvStill = (modelMatrix * vec4(transformed, 1.0)).xz / ${(HALF * 2).toFixed(1)} + 0.5;`);
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec2 vStill;\nuniform sampler2D uStill;\nuniform float uNight, uRain;')
+        .replace('#include <common>', '#include <common>\nvarying vec2 vStill;\nuniform sampler2D uStill, uB;\nuniform float uNight, uRain;')
         .replace('#include <color_fragment>', `
-  vec4 g = texture2D(uStill, vStill);
-  diffuseColor.rgb = g.rgb * g.rgb * (1.0 - 0.12 * uRain);`)
+  vec3 g = texture2D(uStill, vStill).rgb;
+  vec2 glow = smoothstep(0.35, 0.65, texture2D(uB, vStill).gb); // cave, snow
+  diffuseColor.rgb = g * g * (1.0 - 0.12 * uRain);`)
         .replace('#include <opaque_fragment>', `
-  outgoingLight += ${CAVE_GLOW} * max(0.0, 1.0 - 2.0 * g.a) * uNight * 0.4 + ${SNOW_GLOW} * max(0.0, 2.0 * g.a - 1.0) * (0.16 - 0.08 * uNight);
+  outgoingLight += ${CAVE_GLOW} * glow.x * uNight * 0.4 + ${SNOW_GLOW} * glow.y * (0.16 - 0.08 * uNight);
 #include <opaque_fragment>`);
       return;
     }
