@@ -74,12 +74,20 @@ const mats = {
   shell: new THREE.MeshStandardMaterial({ color: 0xffc2c8, roughness: 0.55, side: THREE.DoubleSide }),
   pearl: new THREE.MeshStandardMaterial({ color: 0xfff6f8, emissive: 0xffd8e8, emissiveIntensity: 0.35, roughness: 0.15, metalness: 0.2 }),
   sand: new THREE.MeshLambertMaterial({ color: 0xf4dca8 }),
-  crystal: new THREE.MeshStandardMaterial({ color: 0x8ff0f4, emissive: 0x3ac8d8, emissiveIntensity: 0.6, roughness: 0.15, metalness: 0.1, flatShading: true }),
-  crystalLilac: new THREE.MeshStandardMaterial({ color: 0xd4bcff, emissive: 0x9a6cf0, emissiveIntensity: 0.5, roughness: 0.15, metalness: 0.1, flatShading: true }),
-  rock: new THREE.MeshStandardMaterial({ color: 0x8f98a2, roughness: 0.9, flatShading: true }),
+  crystal: new THREE.MeshStandardMaterial({ color: 0x8ff0f4, emissive: 0x3ac8d8, emissiveIntensity: 0.6, roughness: 0.15, metalness: 0.1 }),
+  crystalLilac: new THREE.MeshStandardMaterial({ color: 0xd4bcff, emissive: 0x9a6cf0, emissiveIntensity: 0.5, roughness: 0.15, metalness: 0.1 }),
+  rock: new THREE.MeshStandardMaterial({ color: 0x8f98a2, roughness: 0.9 }),
 };
 
 /** a pointed six-sided crystal standing on y = 0, `h` tall */
+/** hard edges kept in the mesh itself: the material's flatShading works them out from neighbouring pixels,
+ *  and in mediump (old tablets, Adreno 308) that gives nothing, so the guest tent was black there */
+function facets(geo: THREE.BufferGeometry) {
+  const g = geo.toNonIndexed();
+  g.computeVertexNormals();
+  return g;
+}
+
 function crystalGeo(h: number, w: number) {
   const geo = new THREE.CylinderGeometry(0, w, h * 0.35, 6);
   geo.translate(0, h * 0.825, 0);
@@ -1324,8 +1332,8 @@ let tentParts: {
 /** geometries and materials of the tent, made once and shared by every tent */
 function tentShared() {
   return tentParts ??= {
-    cloth: [0xffb3c8, 0xfff3e0].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9, flatShading: true })),
-    panels: [0, 1, 2, 3].map((i) => new THREE.ConeGeometry(0.62, 0.95, 4, 1, true, (i * Math.PI) / 2, Math.PI / 2)),
+    cloth: [0xffb3c8, 0xfff3e0].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 })),
+    panels: [0, 1, 2, 3].map((i) => facets(new THREE.ConeGeometry(0.62, 0.95, 4, 1, true, (i * Math.PI) / 2, Math.PI / 2))),
     door: new THREE.CircleGeometry(0.22, 12, 0, Math.PI),
     doorMat: new THREE.MeshBasicMaterial({ color: 0x4a3a52 }),
     pole: new THREE.CylinderGeometry(0.015, 0.015, 0.3, 6),
@@ -1493,7 +1501,7 @@ export const gold = new THREE.MeshStandardMaterial({ color: 0xffcf4a, emissive: 
 /** a stone bowl bed with a lilac cushion, for the cave residents */
 export function stoneBedMesh(): THREE.Group {
   const g = new THREE.Group();
-  const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.44, 0.26, 10), mats.rock);
+  const bowl = new THREE.Mesh(facets(new THREE.CylinderGeometry(0.56, 0.44, 0.26, 10)), mats.rock);
   bowl.position.y = 0.13;
   bowl.castShadow = true;
   const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.44, 0.06, 20), new THREE.MeshStandardMaterial({ color: 0xc4a8ff, roughness: 1 }));
@@ -1586,7 +1594,7 @@ export function caveScenery(cx: number, cz: number, r: number, away: number, mou
   }
   rocks.count = nr;
   // a rocky hill outside the rim, the cave mouth a dark arch at its foot facing the middle of the cave
-  const hill = new THREE.Mesh(new THREE.SphereGeometry(3, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), mats.rock);
+  const hill = new THREE.Mesh(facets(new THREE.SphereGeometry(3, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2)), mats.rock);
   hill.scale.set(1, 0.8, 1);
   hill.position.set(cx + ox * (r + 2.7), 0, cz + oz * (r + 2.7));
   const mouth = new THREE.Mesh(new THREE.CircleGeometry(1.0, 24, 0, Math.PI), new THREE.MeshBasicMaterial({ color: 0x1c1a2a }));

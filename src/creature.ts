@@ -103,7 +103,7 @@ export class Creature {
   onHopPeak?: () => void;
   /** standing height in world units (top of the head) */
   height = 1;
-  private skin!: THREE.MeshPhysicalMaterial;
+  private skin!: THREE.MeshPhysicalMaterial | THREE.MeshLambertMaterial;
   private mesh!: THREE.Mesh;
   /** walking speed as a fraction of full speed (0 = standing); drives the waddle */
   walk = 0;
@@ -125,7 +125,8 @@ export class Creature {
     }
     // the model comes with its own painted texture: keep it, add a soft fabric sheen
     const m = src.material as THREE.MeshStandardMaterial;
-    this.skin = rimLight(new THREE.MeshPhysicalMaterial({
+    // (old tablets get plain Lambert models from loadModel in main.ts, and stay with that)
+    this.skin = 'isMeshLambertMaterial' in m ? (m as unknown as THREE.MeshLambertMaterial).clone() : rimLight(new THREE.MeshPhysicalMaterial({
       map: m.map, normalMap: m.normalMap, roughnessMap: m.roughnessMap,
       roughness: 0.85 * m.roughness, metalness: 0, sheen: 0.6, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xffffff),
       // Pixal3D meshes can have thin open spots (tentacle tips); keep the file's double-sided flag so they don't show holes

@@ -176,6 +176,11 @@ async function loadModel(name: string) {
   g.scene.traverse((o) => {
     const geo = (o as THREE.Mesh).geometry;
     if (!geo) return;
+    if (WEBGL1) {
+      // the full material costs an old GPU several times more a pixel, and its normal map does nothing in mediump
+      const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial;
+      (o as THREE.Mesh).material = new THREE.MeshLambertMaterial({ map: m.map, color: m.color, side: m.side });
+    }
     for (const [name, a] of Object.entries(geo.attributes)) {
       if (a.array instanceof Float32Array && !(a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute) continue;
       const out = new THREE.Float32BufferAttribute(a.count * a.itemSize, a.itemSize);

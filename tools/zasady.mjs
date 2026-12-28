@@ -12,11 +12,13 @@ const files = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
 
 // 1. A renderer made by hand can miss `precision: 'mediump'`, and on WebGL 1 tablets (Adreno 308) it draws black.
 //    The only `new WebGLRenderer` is inside makeRenderer() in src/main.ts.
+//    flatShading draws black there too: facets() in src/props.ts keeps hard edges in the mesh.
 for (const f of files(join(root, 'src'))) {
   readFileSync(f, 'utf8').split('\n').forEach((line, i) => {
     if (/new\s+(THREE\.)?WebGLRenderer\s*\(/.test(line) && !line.includes('const makeRenderer')) {
       errors.push(`${relative(root, f)}:${i + 1}: renderer bez makeRenderer() (main.ts), więc bez mediump na starych tabletach`);
     }
+    if (/flatShading:\s*true/.test(line)) errors.push(`${relative(root, f)}:${i + 1}: flatShading jest czarne na starych tabletach, użyj facets() z props.ts`);
   });
 }
 
