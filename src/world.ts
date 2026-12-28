@@ -128,8 +128,8 @@ export interface Obstacles {
 /** grass in tiles this wide: only the tiles in view are drawn */
 const TILE = 5;
 
-export function buildGround(scene: THREE.Scene, shadowTex: THREE.Texture, land: Land): Obstacles {
-  scene.add(groundMesh(land));
+export function buildGround(scene: THREE.Scene, shadowTex: THREE.Texture, land: Land, still: THREE.WebGLRenderer | null): Obstacles {
+  scene.add(groundMesh(land, still));
   const r = rand(42);
   const dummy = new THREE.Object3D();
   const UP = new THREE.Vector3(0, 1, 0);

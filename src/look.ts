@@ -184,48 +184,21 @@ export function meadowColor(out: THREE.Color, x: number, z: number) {
 /** a colour as a GLSL constant */
 const vec = (hex: number | THREE.Color) => { const c = new THREE.Color(hex); return `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`; };
 
+const CAVE_GLOW = vec(0x6a5a9a), SNOW_GLOW = vec(0x9cc4ff);
+
 /** passing cloud shadows, shared by the ground and everything that grows on it */
 const CLOUD = `float cloudShade(vec2 w) {
   return 1.0 - uCloudK * 0.22 * smoothstep(0.5, 0.68, texture2D(uNoise, w * 0.021 + uCloud).r);
 }`;
 
-export function groundMesh(l: Land): THREE.Mesh {
-  land = l;
-  makeNoise();
-  // where each kind of ground lies: soft ramps about a metre wide, given ragged edges by the noise in the shader
-  const a = new Uint8Array(SPLAT * SPLAT * 4), b = new Uint8Array(SPLAT * SPLAT * 4);
-  const ramp = (d: number) => 255 * Math.min(1, Math.max(0, 0.5 - d));
-  for (let j = 0; j < SPLAT; j++) for (let i = 0; i < SPLAT; i++) {
-    const x = ((i + 0.5) / SPLAT * 2 - 1) * HALF, z = ((j + 0.5) / SPLAT * 2 - 1) * HALF, k = (j * SPLAT + i) * 4;
-    a[k] = ramp(pathAt(x, z));
-    a[k + 1] = ramp(inCircle(land.sea, x, z));
-    a[k + 2] = ramp(inCircle(land.snow, x, z));
-    a[k + 3] = 255 * Math.min(1, Math.max(0, 0.5 + waterAt(x, z) / 4)); // -2..2 m
-    b[k] = ramp(inCircle(land.glade, x, z));
-    b[k + 1] = ramp(inCircle(land.cave, x, z));
-    b[k + 3] = 255;
-  }
-  const map = (px: Uint8Array) => {
-    const t = new THREE.DataTexture(px, SPLAT, SPLAT, THREE.RGBAFormat);
-    t.magFilter = t.minFilter = THREE.LinearFilter;
-    t.needsUpdate = true;
-    return { value: t };
-  };
-  const uA = map(a), uB = map(b);
-  const mat = paint(new THREE.MeshLambertMaterial(), 'ground', (sh) => {
-    Object.assign(sh.uniforms, { uA, uB });
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vW;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = (modelMatrix * vec4(transformed, 1.0)).xz;');
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>
-varying vec2 vW;
+const GROUND_HEAD = `varying vec2 vW;
 uniform sampler2D uNoise, uA, uB;
 uniform vec2 uFlowA, uFlowB, uCloud;
 uniform vec3 uGlint;
 uniform float uTime, uCloudK, uNight, uRain;
-${CLOUD}`)
-      .replace('#include <color_fragment>', `
+${CLOUD}`;
+/** the ground's colour at vW: `ground`, and `shine` that glows by itself */
+const GROUND = `
   vec4 n1 = texture2D(uNoise, vW * 0.045);
   vec4 n2 = texture2D(uNoise, vW * 0.23);
   vec2 at = vW / ${(HALF * 2).toFixed(1)} + 0.5;
@@ -259,7 +232,7 @@ ${CLOUD}`)
   ground = mix(ground, stone, caveK);
   // the bank: damp ground right by the water
   ground *= 1.0 - 0.3 * (1.0 - smoothstep(0.0, 0.3, water));
-  vec3 shine = ${vec(0x6a5a9a)} * caveK * uNight * 0.4 + ${vec(0x9cc4ff)} * snowy * (0.16 - 0.08 * uNight); // snow is never grey
+  vec3 shine = ${CAVE_GLOW} * caveK * uNight * 0.4 + ${SNOW_GLOW} * snowy * (0.16 - 0.08 * uNight); // snow is never grey
 #ifndef LITE
   float twinkle = texture2D(uNoise, vW * 0.17).a;
   shine += uGlint * snowy * smoothstep(0.25, 0.6, twinkle) * (0.5 + 0.5 * sin(uTime * 2.0 + twinkle * 60.0)) * 0.7;
@@ -289,7 +262,80 @@ ${CLOUD}`)
 #ifndef LITE
   ground *= cloudShade(vW);
 #endif
-  diffuseColor.rgb = ground * (1.0 - 0.12 * uRain);`)
+`;
+
+/**
+ * Old tablets (no WebGL 2): the ground stands still in the saving mode, so it is painted once into a picture and then
+ * costs one texture read a pixel instead of eight. That leaves the slow GPU enough for a sharper screen.
+ * Colours are kept as square roots (8 bits are too few for dark linear ones); alpha says snow (above a half) or cave (below).
+ */
+function stillGround(renderer: THREE.WebGLRenderer, uniforms: Record<string, THREE.IUniform>) {
+  const target = new THREE.WebGLRenderTarget(2048, 2048, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+  const mat = new THREE.ShaderMaterial({
+    precision: 'highp', // only lit materials come out black with it on the Adreno 308
+    depthTest: false, blending: THREE.NoBlending,
+    uniforms: { ...look, ...uniforms, uNight: { value: 0 } },
+    vertexShader: `varying vec2 vW;\nvoid main() { vW = position.xy * ${HALF.toFixed(1)}; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+    fragmentShader: `#define LITE\n${GROUND_HEAD}\nvoid main() {${GROUND}\n  gl_FragColor = vec4(sqrt(ground), 0.5 + 0.5 * snowy * (1.0 - wet) - 0.5 * caveK);\n}`,
+  });
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
+  quad.frustumCulled = false;
+  const scene = new THREE.Scene().add(quad), cam = new THREE.Camera();
+  const draw = () => { renderer.setRenderTarget(target); renderer.render(scene, cam); renderer.setRenderTarget(null); };
+  draw();
+  // a tablet that was busy elsewhere may have thrown the picture away
+  renderer.domElement.addEventListener('webglcontextrestored', draw);
+  return { value: target.texture };
+}
+
+/** `still`: the renderer, when the ground should be painted once into a picture (old tablets) */
+export function groundMesh(l: Land, still: THREE.WebGLRenderer | null): THREE.Mesh {
+  land = l;
+  makeNoise();
+  // where each kind of ground lies: soft ramps about a metre wide, given ragged edges by the noise in the shader
+  const a = new Uint8Array(SPLAT * SPLAT * 4), b = new Uint8Array(SPLAT * SPLAT * 4);
+  const ramp = (d: number) => 255 * Math.min(1, Math.max(0, 0.5 - d));
+  for (let j = 0; j < SPLAT; j++) for (let i = 0; i < SPLAT; i++) {
+    const x = ((i + 0.5) / SPLAT * 2 - 1) * HALF, z = ((j + 0.5) / SPLAT * 2 - 1) * HALF, k = (j * SPLAT + i) * 4;
+    a[k] = ramp(pathAt(x, z));
+    a[k + 1] = ramp(inCircle(land.sea, x, z));
+    a[k + 2] = ramp(inCircle(land.snow, x, z));
+    a[k + 3] = 255 * Math.min(1, Math.max(0, 0.5 + waterAt(x, z) / 4)); // -2..2 m
+    b[k] = ramp(inCircle(land.glade, x, z));
+    b[k + 1] = ramp(inCircle(land.cave, x, z));
+    b[k + 3] = 255;
+  }
+  const map = (px: Uint8Array) => {
+    const t = new THREE.DataTexture(px, SPLAT, SPLAT, THREE.RGBAFormat);
+    t.magFilter = t.minFilter = THREE.LinearFilter;
+    t.needsUpdate = true;
+    return { value: t };
+  };
+  const uA = map(a), uB = map(b);
+  const uStill = still && stillGround(still, { uA, uB });
+  const mat = paint(new THREE.MeshLambertMaterial(), 'ground', (sh) => {
+    if (uStill) {
+      sh.uniforms.uStill = uStill;
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec2 vStill;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>\nvStill = (modelMatrix * vec4(transformed, 1.0)).xz / ${(HALF * 2).toFixed(1)} + 0.5;`);
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec2 vStill;\nuniform sampler2D uStill;\nuniform float uNight, uRain;')
+        .replace('#include <color_fragment>', `
+  vec4 g = texture2D(uStill, vStill);
+  diffuseColor.rgb = g.rgb * g.rgb * (1.0 - 0.12 * uRain);`)
+        .replace('#include <opaque_fragment>', `
+  outgoingLight += ${CAVE_GLOW} * max(0.0, 1.0 - 2.0 * g.a) * uNight * 0.4 + ${SNOW_GLOW} * max(0.0, 2.0 * g.a - 1.0) * (0.16 - 0.08 * uNight);
+#include <opaque_fragment>`);
+      return;
+    }
+    Object.assign(sh.uniforms, { uA, uB });
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vW;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = (modelMatrix * vec4(transformed, 1.0)).xz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + GROUND_HEAD)
+      .replace('#include <color_fragment>', GROUND + '  diffuseColor.rgb = ground * (1.0 - 0.12 * uRain);')
       .replace('#include <opaque_fragment>', 'outgoingLight += shine;\n#include <opaque_fragment>');
   });
   const geo = new THREE.CircleGeometry(40, 48);
