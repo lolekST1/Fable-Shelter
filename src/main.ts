@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Creature, type LidData } from './creature';
 import lidJson from './lids.json';
@@ -170,7 +171,19 @@ async function loadModel(name: string) {
       .finally(() => { modelsIn++; showLoad(); }));
   }
   const bin = await binCache.get(name)!;
-  return new GLTFLoader().parseAsync(bin.slice().buffer, '');
+  const g = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(bin.slice().buffer, '');
+  // packed meshes (tools/models/pack.mjs) come in short whole numbers; the game bakes and measures them, so back to plain ones
+  g.scene.traverse((o) => {
+    const geo = (o as THREE.Mesh).geometry;
+    if (!geo) return;
+    for (const [name, a] of Object.entries(geo.attributes)) {
+      if (a.array instanceof Float32Array && !(a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute) continue;
+      const out = new THREE.Float32BufferAttribute(a.count * a.itemSize, a.itemSize);
+      for (let i = 0; i < a.count; i++) for (let k = 0; k < a.itemSize; k++) out.setComponent(i, k, a.getComponent(i, k));
+      geo.setAttribute(name, out);
+    }
+  });
+  return g;
 }
 type Parsed = Awaited<ReturnType<typeof loadModel>>;
 /** a creature model's mesh and textures, freed from every renderer that drew them */
