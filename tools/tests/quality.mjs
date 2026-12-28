@@ -20,10 +20,13 @@ await p.close(); // it would go on drawing and starve the next page
 // an old tablet (no WebGL 2) that stays slow without shadows: down to 0.7 of the sharpness, not lower: the Adreno 308 gained nothing from that
 const t = await b.newPage({ viewport: { width: 390, height: 844 } });
 await t.addInitScript(() => { const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (k, ...r) { return k === 'webgl2' ? null : get.call(this, k, ...r); }; });
-await t.goto(BASE + '?reset=1&nostory');
+// each frame waits 40 ms more: since the light models the test browser itself is no longer slow enough
+await t.addInitScript(() => { const raf = window.requestAnimationFrame.bind(window); window.requestAnimationFrame = (f) => raf((n) => { const end = performance.now() + 40; while (performance.now() < end); f(n); }); });
+await t.goto(BASE + '?reset=1&nostory&fps');
 await t.waitForFunction(() => window.__renderer, null, { timeout: 60000 });
 const r0 = await t.evaluate(() => window.__renderer.getPixelRatio());
 await t.waitForTimeout(25000);
+console.log('old tablet:', await t.evaluate(() => [...document.querySelectorAll('div')].map((d) => d.textContent).find((x) => /^\d+ fps/.test(x ?? ''))));
 const r1 = await t.evaluate(() => [window.__quality(), window.__renderer.getPixelRatio()]);
 check(r0 === 1 && r1[1] === 0.7, `old tablet: starts at ${r0} of the pixels, slow so down to ${r1[1]} (level ${r1[0]})`);
 await b.close();
