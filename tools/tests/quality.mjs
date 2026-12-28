@@ -16,6 +16,7 @@ await p.screenshot({ path: 'out/quality.png', timeout: 150000 });
 await p.goto(BASE + '?fps'); await p.waitForTimeout(3000);
 const q1 = await p.evaluate(() => window.__quality());
 check(q1 >= st.q, `level kept after a reload (${q1})`);
+await p.close(); // it would go on drawing and starve the next page
 // an old tablet (no WebGL 2) that stays slow without shadows: down to half the pixels (the Adreno 308 ran 16-60 fps there)
 const t = await b.newPage({ viewport: { width: 390, height: 844 } });
 await t.addInitScript(() => { const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (k, ...r) { return k === 'webgl2' ? null : get.call(this, k, ...r); }; });

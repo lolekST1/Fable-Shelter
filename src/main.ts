@@ -249,7 +249,10 @@ async function drawPortrait(model: string, tint: number | null) {
   c.root.rotation.y = 0.35;
   c.update(0);
   snap.scene.add(c.root);
+  const rimNow = look.uRim.value.clone(); // album pictures look the same whatever the hour
+  look.uRim.value.copy(DAY_RIM);
   snap.r.render(snap.scene, snap.cam);
+  look.uRim.value.copy(rimNow);
   snap.scene.remove(c.root);
   const url = snap.r.domElement.toDataURL('image/png');
   c.dispose();
@@ -469,6 +472,7 @@ function setQuality(q: number) {
   const lite = quality >= LITE_Q || WEBGL1;
   setLite(lite);
   ambient.visible = lamps.visible = !lite;
+  veil.style.display = quality >= MAX_Q ? 'none' : ''; // blending the whole screen costs slow tablets, whatever the sharpness
   resize();
   try { localStorage.setItem(QUALITY_KEY, String(quality)); } catch { /* ignore */ }
 }
@@ -607,9 +611,9 @@ renderer.setAnimationLoop(() => {
   const snowy = 1 - THREE.MathUtils.smoothstep(Math.hypot(camTarget.x - SNOW_C.x, camTarget.z - SNOW_C.z), SNOW_R, SNOW_R + 3);
   ambient.update(dt, camTarget, keeper?.root.position ?? null, 1 - L, W, snowy, renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))));
   if (game) lamps.update(dt, look.uTime.value, camTarget, 1 - L, game.lamps);
-  const v = `radial-gradient(ellipse at 50% 45%, transparent 52%, rgba(${L > 0.5 ? '30,60,50' : '8,12,48'},${(0.16 + 0.24 * (1 - L)).toFixed(2)}) 115%), linear-gradient(200deg, rgba(255,150,90,${(0.24 * D).toFixed(2)}), transparent 65%)`;
+  const v = `radial-gradient(ellipse at 50% 45%, transparent 52%, rgba(${Math.round(8 + 22 * L)},${Math.round(12 + 48 * L)},48,${(0.16 + 0.24 * (1 - L)).toFixed(2)}) 115%), linear-gradient(200deg, rgba(255,150,90,${(0.24 * D).toFixed(2)}), transparent 65%)`;
   if (v !== veilNow) veil.style.background = veilNow = v;
-  setEnvironment(0.45 * (0.3 + 0.7 * L) * (1 - 0.3 * W), dt); // shiny things (the pond) reflect a darker sky too
+  setEnvironment(0.45 * (0.3 + 0.7 * L) * (1 - 0.3 * W), dt); // shiny things reflect a darker sky too
   tintSky(clouds, scene.fog as THREE.Fog, L, W);
   weather.update(dt, W, camTarget.x, camTarget.z);
   sfx.setMusicMix(1 - L); // the lullaby comes in at dusk

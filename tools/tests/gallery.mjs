@@ -1,5 +1,5 @@
 // A quick look at the whole world: every place by day, dusk and night, on the real graphics card when there is one.
-//   node tests/gallery.mjs                 all views (about 20 s) -> out/gal_<place>_<time>.png, 3 in a row in out/gal_<time>.png
+//   node tests/gallery.mjs                 all views (about 20 s) -> out/gal_<place>_<time>.png, side by side in out/gal_<time>.png
 //   ONLY=staw,snieg TIME=noc node tests/gallery.mjs
 //   Q=quality=1 node tests/gallery.mjs     another quality level (0 by default); GPU=0 uses the software renderer
 // The keeper is put in place at once instead of walking, and the clock is set, so views can be compared before and after.

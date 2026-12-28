@@ -244,7 +244,8 @@ ${CLOUD}`)
   vec3 earth = mix(${vec(0xe9c68c)}, ${vec(0xf7e2b4)}, n2.r) * (1.0 + grain * 0.16);
   ground = mix(ground, earth, 0.92 * smoothstep(0.38, 0.62, A.r + grain * 0.3));
   // the beach: wind ripples, darker where the water wets it
-  float water = (A.a - 0.5) * 4.0;
+  // read almost straight: the keeper stops at the true bank, so the drawn one may wander only as far as the 12 cm between them
+  float water = (texture2D(uA, at + warp * 0.3).a - 0.5) * 4.0;
   float ripple = sin((vW.x * 0.6 + vW.y) * 9.0 + n1.r * 22.0);
   vec3 sand = mix(${vec(0xeacb8e)}, ${vec(0xf7e3b4)}, n1.r * 0.7 + 0.15 + ripple * 0.13) * (1.0 + grain * 0.1);
   ground = mix(ground, sand, smoothstep(0.35, 0.65, A.g + grain * 0.12));

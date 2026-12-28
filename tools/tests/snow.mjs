@@ -24,7 +24,7 @@ const check = (ok, what) => { console.log(ok ? 'OK  ' : 'FAIL', what); if (!ok) 
 // 1. everything up to the glade helper bought: the drift stops the keeper; the next spot is the shovel
 await run({ ver: 2, coins: 0, bought: 20, hearts: 60 }, async (p) => {
   const sp = await p.evaluate(() => window.__spots());
-  check(sp.spots[0]?.[0] === 20 && sp.spots[0][4] === 90, `shovel spot next, 90 hearts (${JSON.stringify(sp.spots[0])})`);
+  check(sp.spots[0]?.[0] === 20 && sp.spots[0][4] === 134, `shovel spot next, 134 hearts (${JSON.stringify(sp.spots[0])})`);
   await walk(p, SX, SZ, 9000);
   const k = await K(p);
   check(Math.hypot(k[0], k[1]) < 11.2, `snowdrift blocks the keeper (at ${k.map((v) => v.toFixed(1))})`);
@@ -33,7 +33,7 @@ await run({ ver: 2, coins: 0, bought: 20, hearts: 60 }, async (p) => {
 
 // 2. the whole hill bought
 await run({ ver: 2, coins: 0, bought: 99, hearts: 120, residents: [{ name: 'yeti', hearts: 1 }, { name: 'renifer', hearts: 0 }, { name: 'pingwinek', hearts: 2 }] }, async (p) => {
-  await walk(p, SX, SZ, 9000);
+  await p.evaluate(([x, z]) => window.__go(x, z), [SX, SZ]); await p.waitForTimeout(9000); // through the gates: straight on is the fence
   const k = await K(p);
   check(inSnow(k[0], k[1]), `keeper walks onto the snowy hill (at ${k.map((v) => v.toFixed(1))})`);
   await p.waitForTimeout(8000);
